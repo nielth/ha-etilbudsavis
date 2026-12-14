@@ -1,0 +1,78 @@
+# Works with plain `docker compose up -d --build` and as a Komodo stack.
+# Images are built from this repo, nothing is pulled from a registry
+# (except the Mosquitto broker).
+#
+# Home Assistant runs with network_mode: host on the same server:
+# - HA connects to the broker at 127.0.0.1:1883 (MQTT integration).
+# - Matpris reaches HA through host.docker.internal:8123.
+# The web UI is on the LAN at http://<server>:${MATPRIS_PORT:-8090}. It is also on
+# `public-caddy`, so a Caddy route to http://matpris:8080 can be added later.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: matpris-mosquitto
+    restart: unless-stopped
+    environment:
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - MQTT_HA_PASSWORD=${MQTT_HA_PASSWORD}
+    # Config and users come from .env, so nothing has to be copied to the server.
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        printf 'listener 1883\nallow_anonymous false\npassword_file /tmp/passwd\npersistence true\npersistence_location /mosquitto/data/\nlog_dest stdout\n' > /tmp/mosquitto.conf
+        touch /tmp/passwd && chmod 0600 /tmp/passwd
+        mosquitto_passwd -b /tmp/passwd matpris "$$MQTT_PASSWORD"
+        mosquitto_passwd -b /tmp/passwd homeassistant "$$MQTT_HA_PASSWORD"
+        # Created as root (mosquitto_passwd wants that), then owned by the
+        # broker's user, which is what the broker checks.
+        chown mosquitto:mosquitto /tmp/passwd
+        exec mosquitto -c /tmp/mosquitto.conf
+    volumes:
+      - matpris-mosquitto-data:/mosquitto/data
+    ports:
+      - "1883:1883"
+    networks:
+      - matpris-internal
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -u matpris -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  matpris:
+    build: .
+    container_name: matpris
+    restart: unless-stopped
+    environment:
+      - MATPRIS_TOKEN=${MATPRIS_TOKEN}
+      - MATPRIS_PUBLIC_URL=${MATPRIS_PUBLIC_URL}
+      - HA_TOKEN=${HA_TOKEN}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - MATPRIS_LANGUAGE=${MATPRIS_LANGUAGE:-nb}
+    volumes:
+      - ./deploy/matpris.yaml:/config/matpris.yaml:ro
+      - matpris-data:/data
+    expose:
+      - 8080
+    ports:
+      - "${MATPRIS_PORT:-8090}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - matpris-internal
+      - public-caddy
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+volumes:
+  matpris-mosquitto-data:
+  matpris-data:
+
+networks:
+  matpris-internal: {}
+  public-caddy:
+    external: true

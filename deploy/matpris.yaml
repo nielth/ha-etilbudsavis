@@ -1,0 +1,38 @@
+# Matpris config used by compose.yaml. Secrets and URLs come from .env.
+
+location:
+  lat: 58.9700    # Stavanger
+  lng: 5.7331
+  radius_km: 15
+
+dealers: []        # all grocery chains
+sync_interval: 6h
+timezone: Europe/Oslo
+
+http:
+  addr: ":8080"
+  # Links in notifications and HA devices.
+  public_url: "${MATPRIS_PUBLIC_URL}"
+  token: "${MATPRIS_TOKEN}"
+
+mqtt:
+  url: "tcp://mosquitto:1883"
+  username: matpris
+  password: "${MQTT_PASSWORD}"
+  discovery_prefix: homeassistant
+  base_topic: matpris
+
+homeassistant:
+  url: "http://host.docker.internal:8123"
+  token: "${HA_TOKEN}"
+  todo_entity: todo.shopping_list
+  checkoff_adds_stock: true
+  todo_poll: 1m
+  notify_services:
+    - notify.mobile_app_hidden
+    - notify.mobile_app_stine_samsung
+
+notifications:
+  min_rating: excellent
+  expiry_days: 3
+  daily_at: "08:00"

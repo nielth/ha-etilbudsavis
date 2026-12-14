@@ -42,19 +42,16 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
 
 ## Quick start (Docker)
 
+`compose.yaml` runs Matpris and a Mosquitto MQTT broker next to Home Assistant, with plain
+`docker compose` or as a Komodo stack. Full steps: [`deploy/README.md`](deploy/README.md).
+
 ```sh
-cp config/matpris.example.yaml config/matpris.yaml    # set location, MQTT, HA
-cat > .env <<EOF
-MATPRIS_TOKEN=$(openssl rand -hex 24)
-HA_TOKEN=<long-lived access token from your HA profile>
-MQTT_USERNAME=matpris
-MQTT_PASSWORD=<password>
-EOF
-docker compose -f compose.example.yaml up -d --build
-docker compose -f compose.example.yaml exec matpris matpris import /examples/household.yaml
+cp .env.example .env                  # tokens and MQTT passwords
+docker compose up -d --build
+docker compose exec matpris matpris import /examples/household.yaml
 ```
 
-Open `http://<host>:8080`. The first sync runs at start-up (about 10 s, roughly 1,500 offers).
+Open `http://<host>:8090`. The first sync runs at start-up (about 10 s, roughly 1,500 offers).
 
 Without Docker: `go build ./cmd/matpris && ./matpris -config config/matpris.yaml serve`.
 
