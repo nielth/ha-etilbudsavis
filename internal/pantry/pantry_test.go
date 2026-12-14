@@ -166,3 +166,16 @@ func TestBlockedByAllergy(t *testing.T) {
 		t.Error("like must not block")
 	}
 }
+
+func TestResolveSameWords(t *testing.T) {
+	s, ctx := setup(t)
+	p := mkProduct(t, s, "Kaffe filtermalt", "stk", 0, 0)
+	got, err := s.ResolveProduct(ctx, "filtermalt kaffe", "stk", true)
+	if err != nil || got.ID != p.ID {
+		t.Fatalf("got %+v, %v; want product %d", got, err, p.ID)
+	}
+	other, err := s.ResolveProduct(ctx, "kaffe", "stk", true)
+	if err != nil || other.ID == p.ID {
+		t.Fatalf("kaffe alone should be a new item: %+v %v", other, err)
+	}
+}

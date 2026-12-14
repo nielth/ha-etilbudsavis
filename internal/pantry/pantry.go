@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,6 +45,14 @@ func (s *Service) changed() {
 // name becomes a new product that matches offers by its own name.
 func (s *Service) ResolveProduct(ctx context.Context, name, unit string, create bool) (store.Product, error) {
 	p, err := s.Store.FindProduct(ctx, name)
+	if errors.Is(err, store.ErrNotFound) {
+		// The same words in another order: "filtermalt kaffe" is "Kaffe filtermalt".
+		if q, ok, ferr := s.sameWords(ctx, name); ferr != nil {
+			return p, ferr
+		} else if ok {
+			return q, nil
+		}
+	}
 	if err == nil || !errors.Is(err, store.ErrNotFound) || !create {
 		if errors.Is(err, store.ErrNotFound) {
 			return p, fmt.Errorf("product %q not found", name)
@@ -745,4 +754,29 @@ func FormatQty(q float64, unit string) string {
 		return ""
 	}
 	return strings.TrimSpace(trimNum(q) + " " + unit)
+}
+
+// sameWords finds the product whose name has the same words as name, in
+// any order.
+func (s *Service) sameWords(ctx context.Context, name string) (store.Product, bool, error) {
+	key := wordKey(name)
+	if key == "" {
+		return store.Product{}, false, nil
+	}
+	ps, err := s.Store.Products(ctx)
+	if err != nil {
+		return store.Product{}, false, err
+	}
+	for _, p := range ps {
+		if wordKey(p.Name) == key {
+			return p, true, nil
+		}
+	}
+	return store.Product{}, false, nil
+}
+
+func wordKey(name string) string {
+	w := strings.Fields(match.Normalize(name))
+	slices.Sort(w)
+	return strings.Join(w, " ")
 }
