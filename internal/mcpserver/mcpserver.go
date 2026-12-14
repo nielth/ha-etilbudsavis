@@ -238,7 +238,7 @@ type prefIn struct {
 // --- registration ------------------------------------------------------
 
 func (h *handlers) register(s *mcp.Server) {
-	add(s, "overview", "Household summary: good deals now, low stock, food expiring soon, shopping list, last sync. Start here.", true, h.overview)
+	add(s, "overview", "Household summary: tracked products on sale this week (tracked_on_sale, with rating; unknown = too little history to judge), good deals, low stock, food expiring soon, shopping list, last sync. Start here; for \"what is on sale?\" answer from tracked_on_sale.", true, h.overview)
 
 	add(s, "search_offers", "Search leaflet offers (current by default) by words, cheapest per unit first. Shows unit price, source, validity.", true, h.searchOffers)
 	add(s, "price_history", "Price history and verdict for a product (or an ad-hoc query): best offer now, lowest and typical sale price, all past sales, advice.", true, h.priceHistory)
@@ -293,11 +293,23 @@ func (h *handlers) overview(ctx context.Context, _ empty) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var good []map[string]any
+	var good, onSale []map[string]any
 	var low []map[string]any
 	for _, ev := range st.Evaluations {
 		if ev.Best != nil && ev.Rating.Rank() >= deals.Good.Rank() {
 			good = append(good, compactEval(ev))
+		}
+		// Every tracked product on sale, also without enough history to
+		// rate it (rating unknown): "what is on sale?" means these.
+		if ev.Best != nil && ev.Product.Watch {
+			b := ev.Best
+			name := b.Heading
+			if b.Label != "" {
+				name = b.Label
+			}
+			onSale = append(onSale, map[string]any{"product": ev.Product.Name, "offer": name, "dealer": b.Dealer,
+				"price": b.Price, "unit_price": b.Value(), "unit": ev.Label, "rating": ev.Rating,
+				"stores": len(ev.Current), "till": b.RunTill.Local().Format("2006-01-02")})
 		}
 		if lv := st.Stock[ev.Product.ID]; lv.Low {
 			low = append(low, map[string]any{"product": ev.Product.Name, "have": lv.Quantity, "unit": lv.Unit, "min": ev.Product.MinStock})
@@ -309,7 +321,7 @@ func (h *handlers) overview(ctx context.Context, _ empty) (any, error) {
 		shop = append(shop, strings.TrimSpace(it.Name+" "+pantry.FormatQty(it.Quantity, it.Unit)))
 	}
 	return map[string]any{
-		"good_deals": good, "low_stock": low, "expiring": st.Expiring, "shopping_list": shop,
+		"tracked_on_sale": onSale, "good_deals": good, "low_stock": low, "expiring": st.Expiring, "shopping_list": shop,
 		"last_sync": st.LastSync, "offers": st.Stats, "products": len(st.Evaluations),
 	}, nil
 }

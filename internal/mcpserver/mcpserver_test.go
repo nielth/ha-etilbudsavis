@@ -236,6 +236,17 @@ func TestToolsEndToEnd(t *testing.T) {
 	if ov["products"].(float64) < 15 {
 		t.Errorf("overview %v", ov["products"])
 	}
+	// The fixture has one week of history: most products are "unknown",
+	// yet they are on sale and must be listed.
+	unknown := 0
+	for _, o := range ov["tracked_on_sale"].([]any) {
+		if o.(map[string]any)["rating"] == "unknown" {
+			unknown++
+		}
+	}
+	if unknown == 0 {
+		t.Errorf("tracked_on_sale %v", ov["tracked_on_sale"])
+	}
 	bd := call(t, cs, "best_deals", map[string]any{"min_rating": "excellent"})
 	if bd["count"].(float64) < 1 {
 		t.Errorf("best_deals: %v", bd)
