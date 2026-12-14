@@ -36,7 +36,7 @@ Workflow tips:
 - Start with overview for the big picture.
 - Before saving a product, use preview_match to tune include/exclude terms so it matches only the right offers.
 - Terms are substrings (Norwegian compounds); prefix "=" for whole words ("=egg").
-- When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock). Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
+- When the user says they bought, used or have something, update stock: add_stock for something bought (more than before), set_stock when they say how much they have now ("I only have 6", "there are 2 left"), use_stock for something used. People name things loosely: match what they say to an existing item (get_inventory, list_products) and use its name; the same thing in other words or another word order is the same item, not a new one. Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
 - add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
 - Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit. Recipe websites listed in search_web_recipes are stored here: use these tools, not a web search.
@@ -253,9 +253,9 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "delete_product", "Delete a product and its stock.", false, h.deleteProduct)
 
 	add(s, "get_inventory", "What is at home: quantities, lots with best-before dates, low stock.", true, h.getInventory)
-	add(s, "add_stock", "Add bought/received food to stock. Unknown items are created as pantry-only (stock, not tracked for deals); save_product with include terms starts tracking.", false, h.addStock)
+	add(s, "add_stock", "Add bought/received food to stock (more than before; when the user says how much they have now, use set_stock). Use an existing item's name when it is the same thing. Unknown items are created as pantry-only (stock, not tracked for deals); save_product with include terms starts tracking.", false, h.addStock)
 	add(s, "use_stock", "Remove used food from stock (takes what expires first).", false, h.useStock)
-	add(s, "set_stock", "Set the total amount of a product at home (after counting).", false, h.setStock)
+	add(s, "set_stock", "Set the total amount of a product at home: what the user says they have now (after counting), not an amount to add. Use an existing item's name when it is the same thing.", false, h.setStock)
 	add(s, "expiring_soon", "Stock with best-before within N days (or already expired).", true, h.expiringSoon)
 
 	add(s, "list_recipes", "All recipes (names, tags, servings, rating, last cooked).", true, h.listRecipes)
