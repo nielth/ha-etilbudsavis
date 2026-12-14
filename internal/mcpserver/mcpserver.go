@@ -23,7 +23,7 @@ import (
 	"ha-etilbudsavis/internal/unitprice"
 )
 
-const instructions = `Matpris tracks Norwegian grocery leaflet offers (etilbudsavis.no) and the user's household:
+const instructions = `Etilbudsavis tracks Norwegian grocery leaflet offers (etilbudsavis.no) and the user's household:
 products they care about, stock at home with best-before dates, recipes, a shopping list (mirrored to Home Assistant) and preferences.
 
 Prices: always compare unit prices (kr/kg, kr/l, kr/stk), never package prices. A product's history holds every sale price seen,
@@ -50,7 +50,7 @@ func languageNote() string {
 
 // New builds the MCP server.
 func New(a *app.App, version string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "matpris", Title: "Matpris: grocery prices & pantry", Version: version},
+	s := mcp.NewServer(&mcp.Implementation{Name: "ha-etilbudsavis", Title: "Etilbudsavis: grocery prices & pantry", Version: version},
 		&mcp.ServerOptions{Instructions: instructions + languageNote()})
 	h := &handlers{a: a}
 	h.register(s)

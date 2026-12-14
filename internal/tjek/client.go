@@ -34,7 +34,7 @@ func New() *Client {
 	return &Client{
 		BaseURL:   DefaultBaseURL,
 		HTTP:      &http.Client{Timeout: 30 * time.Second},
-		UserAgent: "matpris/1.0 (personal grocery price tracker)",
+		UserAgent: "ha-etilbudsavis/1.0 (personal grocery price tracker)",
 		Delay:     300 * time.Millisecond,
 	}
 }

@@ -195,7 +195,7 @@ func TestDealNotifiedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(fake.events) != 1 || fake.events[0] != "matpris_deal" || len(fake.notes) != 1 || !strings.Contains(fake.notes[0], "19,90 kr/l at KIWI") {
+	if len(fake.events) != 1 || fake.events[0] != "etilbudsavis_deal" || len(fake.notes) != 1 || !strings.Contains(fake.notes[0], "19,90 kr/l at KIWI") {
 		t.Fatalf("events %v notes %v", fake.events, fake.notes)
 	}
 }

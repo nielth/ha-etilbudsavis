@@ -127,7 +127,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="matpris"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="ha-etilbudsavis"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

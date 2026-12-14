@@ -1,4 +1,4 @@
-{{define "title"}}{{.Eval.Product.Name}} · Matpris{{end}}
+{{define "title"}}{{.Eval.Product.Name}} · Etilbudsavis{{end}}
 {{template "head" .}}{{$e := .Eval}}
 <p class="muted"><a href="/">{{t "Prices"}}</a> / {{$e.Product.Category}}</p>
 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>{{$e.Product.Name}}</h1>{{template "rating" $e.Rating}}</div>

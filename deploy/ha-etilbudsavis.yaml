@@ -1,4 +1,4 @@
-# Matpris config used by compose.yaml. Secrets and URLs come from .env.
+# Etilbudsavis config used by compose.yaml. Secrets and URLs come from .env.
 
 location:
   lat: 58.9700    # Stavanger
@@ -12,15 +12,15 @@ timezone: Europe/Oslo
 http:
   addr: ":8080"
   # Links in notifications and HA devices.
-  public_url: "${MATPRIS_PUBLIC_URL}"
-  token: "${MATPRIS_TOKEN}"
+  public_url: "${ETILBUDSAVIS_PUBLIC_URL}"
+  token: "${ETILBUDSAVIS_TOKEN}"
 
 mqtt:
   url: "tcp://mosquitto:1883"
-  username: matpris
+  username: ha-etilbudsavis
   password: "${MQTT_PASSWORD}"
   discovery_prefix: homeassistant
-  base_topic: matpris
+  base_topic: etilbudsavis
 
 homeassistant:
   url: "http://host.docker.internal:8123"

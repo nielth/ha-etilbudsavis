@@ -1,4 +1,4 @@
-# Copy to config/matpris.yaml. ${VAR} is read from the environment, so
+# Copy to config/ha-etilbudsavis.yaml. ${VAR} is read from the environment, so
 # secrets can live in .env instead of this file.
 
 # Where you shop: leaflets are fetched for stores within radius_km.
@@ -17,22 +17,22 @@ timezone: Europe/Oslo
 # Language for advice, notifications, Home Assistant entity names and the
 # web UI: nb (norsk) or en (English). MCP tool descriptions stay English.
 language: nb
-# database: /data/matpris.db   # set by MATPRIS_DATABASE in Docker
+# database: /data/ha-etilbudsavis.db   # set by ETILBUDSAVIS_DATABASE in Docker
 
 http:
   addr: ":8080"
   # How HA and your phone reach this service (links in notifications).
-  public_url: "http://matpris.lan:8080"
+  public_url: "http://ha-etilbudsavis.lan:8080"
   # Protects /mcp and /api with "Authorization: Bearer <token>".
   # The read-only web UI stays open on your LAN.
-  token: "${MATPRIS_TOKEN}"
+  token: "${ETILBUDSAVIS_TOKEN}"
 
 mqtt:
   url: "tcp://mosquitto:1883"     # empty disables MQTT
   username: "${MQTT_USERNAME}"
   password: "${MQTT_PASSWORD}"
   discovery_prefix: homeassistant
-  base_topic: matpris
+  base_topic: etilbudsavis
 
 homeassistant:
   url: "http://homeassistant.local:8123"   # empty disables HA REST

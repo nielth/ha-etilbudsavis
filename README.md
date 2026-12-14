@@ -1,11 +1,11 @@
-# Matpris
+# Etilbudsavis
 
 Grocery offers from [etilbudsavis.no](https://etilbudsavis.no) with **unit price history**, a pantry
 (stock with best-before dates), recipes, a shopping list, and preferences. It publishes everything to
 Home Assistant and lets Claude run it through MCP. Written in Go, one binary, SQLite.
 
 The point: **never be fooled by "on sale".** 150 kr for 1 kg one week and 150 kr for 500 g the next
-are both "tilbud", but one is 300 kr/kg. Matpris compares every offer in kr/kg, kr/l or kr/stk
+are both "tilbud", but one is 300 kr/kg. Etilbudsavis compares every offer in kr/kg, kr/l or kr/stk
 against every sale seen before, and tells you **buy**, **good**, **average** or **wait (it was 150 kr/kg at KIWI in week 48)**.
 
 ```
@@ -42,27 +42,27 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
 
 ## Quick start (Docker)
 
-`compose.yaml` runs Matpris and a Mosquitto MQTT broker next to Home Assistant, with plain
+`compose.yaml` runs Etilbudsavis and a Mosquitto MQTT broker next to Home Assistant, with plain
 `docker compose` or as a Komodo stack. Full steps: [`deploy/README.md`](deploy/README.md).
 
 ```sh
 cp .env.example .env                  # tokens and MQTT passwords
 docker compose up -d --build
-docker compose exec matpris matpris import /examples/household.yaml
+docker compose exec ha-etilbudsavis ha-etilbudsavis import /examples/household.yaml
 ```
 
 Open `http://<host>:8090`. The first sync runs at start-up (about 10 s, roughly 1,500 offers).
 
-Without Docker: `go build ./cmd/matpris && ./matpris -config config/matpris.yaml serve`.
+Without Docker: `go build ./cmd/ha-etilbudsavis && ./ha-etilbudsavis -config config/ha-etilbudsavis.yaml serve`.
 
 ### Configuration
 
-See [`config/matpris.example.yaml`](config/matpris.example.yaml). The important parts:
+See [`config/ha-etilbudsavis.example.yaml`](config/ha-etilbudsavis.example.yaml). The important parts:
 
 | Key | Meaning |
 |---|---|
 | `location.lat/lng/radius_km` | Where you shop; leaflets are regional. Default: Stavanger, 15 km (covers Sandnes and Sola). |
-| `language` | `nb` (default) or `en`, for advice, notifications, HA entity names, shopping notes and the web UI. Change it and restart. Also `MATPRIS_LANGUAGE`. |
+| `language` | `nb` (default) or `en`, for advice, notifications, HA entity names, shopping notes and the web UI. Change it and restart. Also `ETILBUDSAVIS_LANGUAGE`. |
 | `dealers` | Chains to track. Empty = all grocery chains. |
 | `http.token` | Bearer token for `/mcp` and `/api`. The read-only UI stays open on your LAN. |
 | `mqtt.url` | Your broker (e.g. the Mosquitto add-on). Empty disables MQTT. |
@@ -77,7 +77,7 @@ See [`config/matpris.example.yaml`](config/matpris.example.yaml). The important 
 1. Install the **Mosquitto broker** add-on and the **MQTT** integration (if you have not already).
 2. Add a **Local To-do** list called *Handleliste* (`todo.handleliste`).
 3. Create a **long-lived access token** (your profile → Security) and put it in `.env`.
-4. Start Matpris. A **Matpris** hub device and one device per product appear under the MQTT integration.
+4. Start Etilbudsavis. A **Etilbudsavis** hub device and one device per product appear under the MQTT integration.
 
 ### Entities
 
@@ -85,16 +85,16 @@ Per product (e.g. *Kyllingfilet*):
 
 | Entity | What |
 |---|---|
-| `sensor.matpris_kyllingfilet_price` | Best unit price now (kr/kg). Recorded as long-term statistics, so HA graphs it. Attributes: rating, advice, dealer, package price, valid till, lowest/median/regular price, current offers, last 12 sales, image, link. |
-| `sensor.matpris_kyllingfilet_lowest` | Lowest unit price seen. |
-| `sensor.matpris_kyllingfilet_rating` | `excellent`, `good`, `average`, `poor`, `unknown`, `none`. |
-| `number.matpris_kyllingfilet_stock` | **Editable** stock in the product's unit. Lowering it takes from the lot that expires first. |
-| `binary_sensor.matpris_kyllingfilet_low` | Below `min_stock` (only if set). |
-| `sensor.matpris_kyllingfilet_expiry` | Next best-before date. |
+| `sensor.etilbudsavis_kyllingfilet_price` | Best unit price now (kr/kg). Recorded as long-term statistics, so HA graphs it. Attributes: rating, advice, dealer, package price, valid till, lowest/median/regular price, current offers, last 12 sales, image, link. |
+| `sensor.etilbudsavis_kyllingfilet_lowest` | Lowest unit price seen. |
+| `sensor.etilbudsavis_kyllingfilet_rating` | `excellent`, `good`, `average`, `poor`, `unknown`, `none`. |
+| `number.etilbudsavis_kyllingfilet_stock` | **Editable** stock in the product's unit. Lowering it takes from the lot that expires first. |
+| `binary_sensor.etilbudsavis_kyllingfilet_low` | Below `min_stock` (only if set). |
+| `sensor.etilbudsavis_kyllingfilet_expiry` | Next best-before date. |
 
-Hub: `sensor.matpris_deals` (count, plus list in attributes), `sensor.matpris_shopping`,
-`sensor.matpris_expiring`, `sensor.matpris_low_stock`, `sensor.matpris_last_sync`, `sensor.matpris_offers`,
-`button.matpris_sync`, `button.matpris_fill_shopping` (adds low stock and stock-up deals to the list).
+Hub: `sensor.etilbudsavis_deals` (count, plus list in attributes), `sensor.etilbudsavis_shopping`,
+`sensor.etilbudsavis_expiring`, `sensor.etilbudsavis_low_stock`, `sensor.etilbudsavis_last_sync`, `sensor.etilbudsavis_offers`,
+`button.etilbudsavis_sync`, `button.etilbudsavis_fill_shopping` (adds low stock and stock-up deals to the list).
 
 Entities of deleted products are removed automatically. Entity IDs, rating states (`excellent`, `poor`, …),
 event names and event data keys are the same in every language, so automations keep working if you switch language.
@@ -103,9 +103,9 @@ event names and event data keys are the same in every language, so automations k
 
 | Event | When | Data |
 |---|---|---|
-| `matpris_deal` | A watched product has a deal at or above `min_rating` (once per offer) | `product`, `rating`, `unit_price`, `unit`, `price`, `dealer`, `heading`, `valid_till`, `advice`, `lowest_price`, `image`, `url` |
-| `matpris_expiring` | Daily at `daily_at`, if anything expires within `expiry_days` | `items` |
-| `matpris_low_stock` | Daily, if anything is below its minimum | `items` |
+| `etilbudsavis_deal` | A watched product has a deal at or above `min_rating` (once per offer) | `product`, `rating`, `unit_price`, `unit`, `price`, `dealer`, `heading`, `valid_till`, `advice`, `lowest_price`, `image`, `url` |
+| `etilbudsavis_expiring` | Daily at `daily_at`, if anything expires within `expiry_days` | `items` |
+| `etilbudsavis_low_stock` | Daily, if anything is below its minimum | `items` |
 
 If `notify_services` is set, deal and expiry notifications are also pushed directly (with image and link).
 
@@ -114,12 +114,12 @@ If `notify_services` is set, deal and expiry notifications are also pushed direc
 ```yaml
 # Only bother me about deals for things I am low on.
 automation:
-  - alias: Matpris – deal on something I'm low on
+  - alias: Etilbudsavis – deal on something I'm low on
     trigger:
       - platform: event
-        event_type: matpris_deal
+        event_type: etilbudsavis_deal
     condition:
-      - "{{ is_state('binary_sensor.matpris_' ~ trigger.event.data.slug ~ '_low', 'on') }}"
+      - "{{ is_state('binary_sensor.etilbudsavis_' ~ trigger.event.data.slug ~ '_low', 'on') }}"
     action:
       - service: notify.mobile_app_your_phone
         data:
@@ -130,23 +130,23 @@ automation:
             url: "{{ trigger.event.data.url }}"
 
   # Reminder when arriving at a store with items on the list.
-  - alias: Matpris – shopping list at the store
+  - alias: Etilbudsavis – shopping list at the store
     trigger:
       - platform: zone
         entity_id: person.you
         zone: zone.kiwi
         event: enter
     condition:
-      - "{{ states('sensor.matpris_shopping') | int > 0 }}"
+      - "{{ states('sensor.etilbudsavis_shopping') | int > 0 }}"
     action:
       - service: notify.mobile_app_your_phone
         data:
-          title: "Handleliste ({{ states('sensor.matpris_shopping') }})"
+          title: "Handleliste ({{ states('sensor.etilbudsavis_shopping') }})"
           message: >
-            {{ state_attr('sensor.matpris_shopping', 'items') | map(attribute='name') | join(', ') }}
+            {{ state_attr('sensor.etilbudsavis_shopping', 'items') | map(attribute='name') | join(', ') }}
 
   # Fill the shopping list every Sunday morning, when new leaflets are out.
-  - alias: Matpris – weekly shopping list
+  - alias: Etilbudsavis – weekly shopping list
     trigger:
       - platform: time
         at: "09:00"
@@ -156,7 +156,7 @@ automation:
     action:
       - service: button.press
         target:
-          entity_id: button.matpris_fill_shopping
+          entity_id: button.etilbudsavis_fill_shopping
 ```
 
 ### Dashboard cards
@@ -166,7 +166,7 @@ automation:
 type: markdown
 title: Worth buying
 content: >
-  {% for d in state_attr('sensor.matpris_deals', 'deals') %}
+  {% for d in state_attr('sensor.etilbudsavis_deals', 'deals') %}
   **{{ d.name }}** {{ d.unit_price }} {{ d.unit }} at {{ d.dealer }} (until {{ d.till }})
   {{ d.advice }}
   {% else %}Nothing special this week.{% endfor %}
@@ -177,8 +177,8 @@ content: >
 type: statistics-graph
 title: Kyllingfilet kr/kg
 entities:
-  - sensor.matpris_kyllingfilet_price
-  - sensor.matpris_kyllingfilet_lowest
+  - sensor.etilbudsavis_kyllingfilet_price
+  - sensor.etilbudsavis_kyllingfilet_lowest
 stat_types: [min]
 period: week
 days_to_show: 180
@@ -187,7 +187,7 @@ days_to_show: 180
 ```yaml
 # Full history chart and offer list from the web UI
 type: iframe
-url: http://matpris.lan:8080/product/kyllingfilet
+url: http://ha-etilbudsavis.lan:8080/product/kyllingfilet
 aspect_ratio: 120%
 ```
 
@@ -196,9 +196,9 @@ aspect_ratio: 120%
 type: entities
 title: Fryser
 entities:
-  - number.matpris_kyllingfilet_stock
-  - number.matpris_kjottdeig_storfe_stock
-  - number.matpris_laksefilet_stock
+  - number.etilbudsavis_kyllingfilet_stock
+  - number.etilbudsavis_kjottdeig_storfe_stock
+  - number.etilbudsavis_laksefilet_stock
 ```
 
 ## MCP (Claude)
@@ -206,8 +206,8 @@ entities:
 Over HTTP (the server must be running):
 
 ```sh
-claude mcp add --transport http matpris http://matpris.lan:8080/mcp \
-  --header "Authorization: Bearer $MATPRIS_TOKEN"
+claude mcp add --transport http ha-etilbudsavis http://ha-etilbudsavis.lan:8080/mcp \
+  --header "Authorization: Bearer $ETILBUDSAVIS_TOKEN"
 ```
 
 Or over stdio, against a local database file:
@@ -215,7 +215,7 @@ Or over stdio, against a local database file:
 ```json
 {
   "mcpServers": {
-    "matpris": { "command": "/path/to/matpris", "args": ["-config", "/path/to/matpris.yaml", "mcp"] }
+    "ha-etilbudsavis": { "command": "/path/to/ha-etilbudsavis", "args": ["-config", "/path/to/ha-etilbudsavis.yaml", "mcp"] }
   }
 }
 ```
@@ -302,13 +302,13 @@ Comparisons use the cheapest variant's unit price (the lower end of "fra"/varian
 ## CLI
 
 ```
-matpris serve          everything: sync loop, HA, web UI, MCP over HTTP
-matpris mcp            MCP over stdio
-matpris sync           fetch leaflets once
-matpris import FILE    import products / recipes / preferences (upsert by name)
-matpris reanalyze      recompute unit prices of stored offers (after parser updates)
-matpris deals          print the verdict per product
-matpris health         container health check
+ha-etilbudsavis serve          everything: sync loop, HA, web UI, MCP over HTTP
+ha-etilbudsavis mcp            MCP over stdio
+ha-etilbudsavis sync           fetch leaflets once
+ha-etilbudsavis import FILE    import products / recipes / preferences (upsert by name)
+ha-etilbudsavis reanalyze      recompute unit prices of stored offers (after parser updates)
+ha-etilbudsavis deals          print the verdict per product
+ha-etilbudsavis health         container health check
 ```
 
 ## Development

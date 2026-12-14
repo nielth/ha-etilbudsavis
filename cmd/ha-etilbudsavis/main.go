@@ -1,13 +1,13 @@
-// Command matpris tracks grocery offers from etilbudsavis.no with unit
+// Command ha-etilbudsavis tracks grocery offers from etilbudsavis.no with unit
 // price history, keeps a pantry/recipe/shopping database, publishes it to
 // Home Assistant and serves an MCP endpoint.
 //
-//	matpris serve      run everything (sync loop, HA, web UI, MCP over HTTP)
-//	matpris mcp        MCP over stdio (for a local Claude client)
-//	matpris sync       fetch offers once
-//	matpris import F   import products/recipes/preferences from YAML
-//	matpris reanalyze  recompute unit prices of stored offers
-//	matpris deals      print the current verdict per product
+//	ha-etilbudsavis serve      run everything (sync loop, HA, web UI, MCP over HTTP)
+//	ha-etilbudsavis mcp        MCP over stdio (for a local Claude client)
+//	ha-etilbudsavis sync       fetch offers once
+//	ha-etilbudsavis import F   import products/recipes/preferences from YAML
+//	ha-etilbudsavis reanalyze  recompute unit prices of stored offers
+//	ha-etilbudsavis deals      print the current verdict per product
 package main
 
 import (
@@ -38,13 +38,13 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "matpris:", err)
+		fmt.Fprintln(os.Stderr, "ha-etilbudsavis:", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `usage: matpris [-config matpris.yaml] [-v] <command>
+	fmt.Fprintf(os.Stderr, `usage: ha-etilbudsavis [-config ha-etilbudsavis.yaml] [-v] <command>
 
 commands:
   serve        run sync loop, Home Assistant integration, web UI and MCP (HTTP)
@@ -59,7 +59,7 @@ commands:
 }
 
 func run() error {
-	cfgPath := flag.String("config", envOr("MATPRIS_CONFIG", ""), "config file (YAML)")
+	cfgPath := flag.String("config", envOr("ETILBUDSAVIS_CONFIG", ""), "config file (YAML)")
 	verbose := flag.Bool("v", false, "debug logging")
 	flag.Usage = usage
 	flag.Parse()
@@ -81,7 +81,7 @@ func run() error {
 		return nil
 	case "health":
 		// For container health checks (the image has no curl/wget).
-		addr := envOr("MATPRIS_HTTP_ADDR", ":8080")
+		addr := envOr("ETILBUDSAVIS_HTTP_ADDR", ":8080")
 		if addr[0] == ':' {
 			addr = "127.0.0.1" + addr
 		}

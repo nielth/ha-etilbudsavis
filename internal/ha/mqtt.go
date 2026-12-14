@@ -18,7 +18,7 @@ import (
 	"ha-etilbudsavis/internal/store"
 )
 
-const nodeID = "matpris"
+const nodeID = "etilbudsavis"
 
 // State is everything published to Home Assistant.
 type State struct {
@@ -35,7 +35,7 @@ type State struct {
 // Publisher owns the MQTT connection and the discovery entities.
 type Publisher struct {
 	Prefix string // discovery prefix, "homeassistant"
-	Base   string // our topic root, "matpris"
+	Base   string // our topic root, "etilbudsavis"
 	Log    *slog.Logger
 	// Callbacks from HA. They run on the MQTT goroutine; keep them short.
 	OnStockSet func(slug string, value float64)
@@ -179,7 +179,7 @@ func (p *Publisher) config(component, objectID string, cfg map[string]any) {
 }
 
 func (p *Publisher) hubDevice(url string) map[string]any {
-	d := map[string]any{"identifiers": []string{"matpris_hub"}, "name": "Matpris", "manufacturer": "Matpris",
+	d := map[string]any{"identifiers": []string{"etilbudsavis_hub"}, "name": "Etilbudsavis", "manufacturer": "Etilbudsavis",
 		"model": i18n.T("Grocery prices & pantry"), "sw_version": "1.0"}
 	if url != "" {
 		d["configuration_url"] = url
@@ -274,8 +274,8 @@ func (p *Publisher) publishProduct(ev deals.Evaluation, st State) {
 	pr := ev.Product
 	slug := pr.Slug
 	t := p.Base + "/p/" + slug
-	dev := map[string]any{"identifiers": []string{"matpris_p_" + slug}, "name": pr.Name, "manufacturer": "Matpris",
-		"model": strings.TrimSpace(i18n.T("Product") + " " + pr.Category), "via_device": "matpris_hub"}
+	dev := map[string]any{"identifiers": []string{"etilbudsavis_p_" + slug}, "name": pr.Name, "manufacturer": "Etilbudsavis",
+		"model": strings.TrimSpace(i18n.T("Product") + " " + pr.Category), "via_device": "etilbudsavis_hub"}
 	if st.PublicURL != "" {
 		dev["configuration_url"] = fmt.Sprintf("%s/product/%d", strings.TrimRight(st.PublicURL, "/"), pr.ID)
 	}

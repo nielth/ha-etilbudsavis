@@ -1,7 +1,7 @@
 # Starter household: common Norwegian staples with match rules tuned
 # against real leaflets. Import with:
 #
-#   matpris import examples/household.yaml
+#   ha-etilbudsavis import examples/household.yaml
 #
 # Re-importing updates by name, so it is safe to edit and re-run.
 #

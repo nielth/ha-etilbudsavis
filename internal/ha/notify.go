@@ -19,9 +19,9 @@ import (
 //
 // Events (always fired, for your own automations):
 //
-//	matpris_deal       a watched product has a deal at or above min rating
-//	matpris_expiring   daily: food expiring within N days
-//	matpris_low_stock  daily: products below their minimum
+//	etilbudsavis_deal       a watched product has a deal at or above min rating
+//	etilbudsavis_expiring   daily: food expiring within N days
+//	etilbudsavis_low_stock  daily: products below their minimum
 type Notifier struct {
 	REST      *REST
 	Store     *store.Store
@@ -59,13 +59,13 @@ func (n *Notifier) Deals(ctx context.Context, evs []deals.Evaluation, now time.T
 		if url != "" {
 			data["url"] = url
 		}
-		if err := n.REST.FireEvent(ctx, "matpris_deal", data); err != nil {
+		if err := n.REST.FireEvent(ctx, "etilbudsavis_deal", data); err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		title := i18n.T("%s: %s %s at %s", ev.Product.Name, deals.FormatKr(b.Value()), ev.Label, b.Dealer)
 		msg := i18n.T("%s\n%s, %s kr. Until %s.", ev.Advice, b.Heading, deals.FormatKr(b.Price), i18n.Day(b.RunTill))
-		extra := map[string]any{"group": "matpris-deals", "tag": "matpris-deal-" + ev.Product.Slug}
+		extra := map[string]any{"group": "etilbudsavis-deals", "tag": "etilbudsavis-deal-" + ev.Product.Slug}
 		if b.Image != "" {
 			extra["image"] = b.Image
 		}
@@ -97,10 +97,10 @@ func (n *Notifier) Daily(ctx context.Context, expiring []pantry.ExpiringLot, low
 					"best_before": dateStr(l.BestBefore), "days_left": l.DaysLeft, "location": l.Location})
 				lines = append(lines, fmt.Sprintf("%s (%s %s) %s", l.Product, trimFloat(l.Quantity), l.Unit, daysText(l.DaysLeft)))
 			}
-			if err := n.REST.FireEvent(ctx, "matpris_expiring", map[string]any{"items": items}); err != nil {
+			if err := n.REST.FireEvent(ctx, "etilbudsavis_expiring", map[string]any{"items": items}); err != nil {
 				errs = append(errs, err)
 			} else {
-				if err := n.notifyAll(ctx, i18n.T("Use soon"), strings.Join(lines, "\n"), map[string]any{"tag": "matpris-expiring"}); err != nil {
+				if err := n.notifyAll(ctx, i18n.T("Use soon"), strings.Join(lines, "\n"), map[string]any{"tag": "etilbudsavis-expiring"}); err != nil {
 					errs = append(errs, err)
 				}
 				_, _ = n.Store.MarkNotified(ctx, key, now)
@@ -116,7 +116,7 @@ func (n *Notifier) Daily(ctx context.Context, expiring []pantry.ExpiringLot, low
 			for _, l := range low {
 				items = append(items, map[string]any{"product": l.Product.Name, "quantity": l.Quantity, "unit": l.Unit, "min": l.Product.MinStock})
 			}
-			if err := n.REST.FireEvent(ctx, "matpris_low_stock", map[string]any{"items": items}); err != nil {
+			if err := n.REST.FireEvent(ctx, "etilbudsavis_low_stock", map[string]any{"items": items}); err != nil {
 				errs = append(errs, err)
 			} else {
 				_, _ = n.Store.MarkNotified(ctx, key, now)

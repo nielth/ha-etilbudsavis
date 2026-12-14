@@ -1,4 +1,4 @@
-// Package config loads matpris.yaml. ${VAR} references are expanded from
+// Package config loads ha-etilbudsavis.yaml. ${VAR} references are expanded from
 // the environment so secrets can stay out of the file.
 package config
 
@@ -87,11 +87,11 @@ func Default() Config {
 	return Config{
 		Location:     Location{Lat: 58.9700, Lng: 5.7331, RadiusKm: 15},
 		SyncInterval: 6 * time.Hour,
-		Database:     "matpris.db",
+		Database:     "ha-etilbudsavis.db",
 		TimeZone:     "Europe/Oslo",
 		Language:     "nb",
 		HTTP:         HTTP{Addr: ":8080"},
-		MQTT:         MQTT{ClientID: "matpris", DiscoveryPrefix: "homeassistant", BaseTopic: "matpris"},
+		MQTT:         MQTT{ClientID: "ha-etilbudsavis", DiscoveryPrefix: "homeassistant", BaseTopic: "etilbudsavis"},
 		HA:           HA{TodoEntity: "todo.handleliste", TodoPoll: time.Minute},
 		Notify:       Notify{MinRating: "excellent", ExpiryDays: 3, DailyAt: "08:00"},
 		Deals:        Deals{LookbackDays: 365, ExcellentTolerancePct: 3, AverageMarginPct: 10, MinHistory: 2},
@@ -115,13 +115,13 @@ func Load(path string) (Config, error) {
 		}
 	}
 	// A few environment overrides for container setups.
-	if v := os.Getenv("MATPRIS_DATABASE"); v != "" {
+	if v := os.Getenv("ETILBUDSAVIS_DATABASE"); v != "" {
 		c.Database = v
 	}
-	if v := os.Getenv("MATPRIS_HTTP_ADDR"); v != "" {
+	if v := os.Getenv("ETILBUDSAVIS_HTTP_ADDR"); v != "" {
 		c.HTTP.Addr = v
 	}
-	if v := os.Getenv("MATPRIS_LANGUAGE"); v != "" {
+	if v := os.Getenv("ETILBUDSAVIS_LANGUAGE"); v != "" {
 		c.Language = v
 	}
 	return c, c.Validate()

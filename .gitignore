@@ -1,6 +1,6 @@
 *.db
 *.db-shm
 *.db-wal
-/matpris
-/config/matpris.yaml
+/ha-etilbudsavis
+/config/ha-etilbudsavis.yaml
 .env
