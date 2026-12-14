@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -321,16 +320,17 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// LeafletURL opens the offer's leaflet on etilbudsavis.no
-// ("https://etilbudsavis.no/REMA-1000/?publication=ID&page=3").
+// LeafletURL opens the offer in its leaflet on etilbudsavis.no
+// ("https://etilbudsavis.no/REMA-1000?publication=ID&offer=ID"), the way
+// the site links offers itself.
 func (o Offer) LeafletURL() string {
 	if o.CatalogID == "" || o.DealerName == "" {
 		return ""
 	}
 	u := "https://etilbudsavis.no/" + url.PathEscape(strings.ReplaceAll(strings.TrimSpace(o.DealerName), " ", "-")) +
-		"/?publication=" + url.QueryEscape(o.CatalogID)
-	if o.CatalogPage > 0 {
-		u += "&page=" + strconv.Itoa(o.CatalogPage)
+		"?publication=" + url.QueryEscape(o.CatalogID)
+	if o.ID != "" {
+		u += "&offer=" + url.QueryEscape(o.ID)
 	}
 	return u
 }

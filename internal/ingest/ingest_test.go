@@ -66,7 +66,7 @@ func TestSyncStoresPageImages(t *testing.T) {
 	if o.PageImage != "https://img/p-2-zoom.webp" {
 		t.Errorf("page image %q", o.PageImage)
 	}
-	if u := o.LeafletURL(); u != "https://etilbudsavis.no/REMA-1000/?publication=CAT1&page=2" {
+	if u := o.LeafletURL(); u != "https://etilbudsavis.no/REMA-1000?publication=CAT1&offer=O1" {
 		t.Errorf("leaflet url %q", u)
 	}
 	if pageCalls != 1 {

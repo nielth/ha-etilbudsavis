@@ -126,6 +126,12 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		// Home Assistant's MCP client cannot send headers, so a direct LAN
+		// request may carry the token in the URL (?token=...). Not through
+		// a proxy: its access log would keep the token.
+		if got == "" && r.Header.Get("X-Forwarded-For") == "" {
+			got = r.URL.Query().Get("token")
+		}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="ha-etilbudsavis"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

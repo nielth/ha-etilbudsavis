@@ -219,6 +219,8 @@ claude mcp add --transport http ha-etilbudsavis http://ha-etilbudsavis.lan:8080/
   --header "Authorization: Bearer $ETILBUDSAVIS_TOKEN"
 ```
 
+**Home Assistant** (so its Claude agent, and Siri through Assist, can use the tools): add the *Model Context Protocol* integration with the URL `http://<server>:8090/mcp?token=<token>`, then pick it under the conversation agent's *Control Home Assistant* APIs. HA's client cannot send headers, so a direct request may carry the token in the URL; requests through a reverse proxy (with `X-Forwarded-For`) must use the header, so the token stays out of proxy logs.
+
 Or over stdio, against a local database file:
 
 ```json
