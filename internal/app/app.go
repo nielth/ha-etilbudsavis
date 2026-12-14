@@ -1,0 +1,308 @@
+// Package app wires the parts together and runs the background loops.
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"ha-etilbudsavis/internal/config"
+	"ha-etilbudsavis/internal/deals"
+	"ha-etilbudsavis/internal/ha"
+	"ha-etilbudsavis/internal/i18n"
+	"ha-etilbudsavis/internal/ingest"
+	"ha-etilbudsavis/internal/pantry"
+	"ha-etilbudsavis/internal/store"
+	"ha-etilbudsavis/internal/tjek"
+)
+
+type App struct {
+	Cfg      config.Config
+	Store    *store.Store
+	Client   *tjek.Client
+	Syncer   *ingest.Syncer
+	Deals    *deals.Engine
+	Pantry   *pantry.Service
+	MQTT     *ha.Publisher // nil when MQTT is not configured
+	REST     *ha.REST      // nil when HA is not configured
+	Todo     *ha.TodoSync  // nil when HA is not configured
+	Notifier *ha.Notifier  // nil when HA is not configured
+	Log      *slog.Logger
+
+	changed chan struct{}
+	syncMu  sync.Mutex
+}
+
+// New opens the database and builds the services. It does not connect.
+func New(cfg config.Config, log *slog.Logger) (*App, error) {
+	if loc, err := time.LoadLocation(cfg.TimeZone); err == nil {
+		time.Local = loc
+	}
+	if err := i18n.Set(cfg.Language); err != nil {
+		return nil, err
+	}
+	st, err := store.Open(cfg.Database)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{Cfg: cfg, Store: st, Client: tjek.New(), Log: log, changed: make(chan struct{}, 1)}
+	a.Syncer = &ingest.Syncer{Store: st, Client: a.Client, Dealers: cfg.Dealers, Log: log,
+		Location: tjek.Location{Lat: cfg.Location.Lat, Lng: cfg.Location.Lng, RadiusM: int(cfg.Location.RadiusKm * 1000)}}
+	a.Deals = &deals.Engine{Store: st, Config: deals.Config{
+		Lookback:           time.Duration(cfg.Deals.LookbackDays) * 24 * time.Hour,
+		ExcellentTolerance: cfg.Deals.ExcellentTolerancePct / 100,
+		AverageMargin:      cfg.Deals.AverageMarginPct / 100,
+		MinHistory:         cfg.Deals.MinHistory,
+	}}
+	a.Pantry = &pantry.Service{Store: st, Deals: a.Deals, OnChange: a.Changed}
+	if cfg.HA.URL != "" {
+		a.REST = ha.NewREST(cfg.HA.URL, cfg.HA.Token)
+		if cfg.HA.TodoEntity != "" {
+			a.Todo = &ha.TodoSync{REST: a.REST, Entity: cfg.HA.TodoEntity, Pantry: a.Pantry,
+				CheckoffAddsStock: cfg.HA.CheckoffAddsStockOrDefault(), Log: log.With("part", "todo")}
+		}
+		a.Notifier = &ha.Notifier{REST: a.REST, Store: st, Services: cfg.HA.NotifyServices,
+			MinRating: deals.Rating(cfg.Notify.MinRating), PublicURL: cfg.HTTP.PublicURL, Log: log.With("part", "notify")}
+	}
+	return a, nil
+}
+
+func (a *App) Close() {
+	if a.MQTT != nil {
+		a.MQTT.Close()
+	}
+	a.Store.Close()
+}
+
+// Changed schedules a Home Assistant refresh (debounced).
+func (a *App) Changed() {
+	select {
+	case a.changed <- struct{}{}:
+	default:
+	}
+}
+
+// ConnectMQTT starts the MQTT publisher if configured.
+func (a *App) ConnectMQTT() error {
+	c := a.Cfg.MQTT
+	if c.URL == "" {
+		return nil
+	}
+	a.MQTT = &ha.Publisher{Prefix: c.DiscoveryPrefix, Base: c.BaseTopic, Log: a.Log.With("part", "mqtt"),
+		Current: func() (ha.State, error) { return a.State(context.Background()) },
+		OnStockSet: func(slug string, v float64) {
+			ctx := context.Background()
+			p, err := a.Store.FindProduct(ctx, slug)
+			if err != nil {
+				a.Log.Warn("stock set for unknown product", "slug", slug)
+				return
+			}
+			if _, err := a.Pantry.SetStock(ctx, p, v, p.StockUnit); err != nil {
+				a.Log.Error("set stock", "product", p.Name, "err", err)
+			}
+			a.Changed()
+		},
+		OnCommand: func(cmd string) {
+			ctx := context.Background()
+			switch cmd {
+			case "sync":
+				if _, err := a.SyncNow(ctx); err != nil {
+					a.Log.Error("sync from HA", "err", err)
+				}
+			case "generate":
+				if _, err := a.Pantry.Generate(ctx, pantry.GenerateOptions{LowStock: true, Deals: true}); err != nil {
+					a.Log.Error("generate shopping list", "err", err)
+				}
+				a.Changed()
+			default:
+				a.Log.Warn("unknown command", "cmd", cmd)
+			}
+		},
+	}
+	return a.MQTT.Connect(ha.MQTTOptions{URL: c.URL, Username: c.Username, Password: c.Password, ClientID: c.ClientID})
+}
+
+// State collects everything Home Assistant shows.
+func (a *App) State(ctx context.Context) (ha.State, error) {
+	now := time.Now()
+	evs, err := a.Deals.EvaluateAll(ctx, now)
+	if err != nil {
+		return ha.State{}, err
+	}
+	stock := map[int64]pantry.StockLevel{}
+	for _, ev := range evs {
+		lv, err := a.Pantry.Stock(ctx, ev.Product)
+		if err != nil {
+			return ha.State{}, err
+		}
+		stock[ev.Product.ID] = lv
+	}
+	shopping, err := a.Store.ShoppingItems(ctx, false, now)
+	if err != nil {
+		return ha.State{}, err
+	}
+	expiring, err := a.Pantry.Expiring(ctx, a.Cfg.Notify.ExpiryDays)
+	if err != nil {
+		return ha.State{}, err
+	}
+	last, err := a.Store.LastSync(ctx)
+	if err != nil {
+		return ha.State{}, err
+	}
+	stats, err := a.Store.OfferStats(ctx, now)
+	if err != nil {
+		return ha.State{}, err
+	}
+	return ha.State{Evaluations: evs, Stock: stock, Shopping: shopping, Expiring: expiring, LastSync: last, Stats: stats,
+		PublicURL: a.Cfg.HTTP.PublicURL, MinRating: deals.Rating(a.Cfg.Notify.MinRating)}, nil
+}
+
+// SyncNow fetches offers, then notifies and refreshes Home Assistant.
+func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	run, err := a.Syncer.Sync(ctx)
+	if err != nil {
+		a.Log.Error("sync finished with errors", "err", err)
+	} else {
+		a.Log.Info("sync done", "catalogs", run.Catalogs, "new_offers", run.OffersNew, "seen", run.OffersSeen)
+	}
+	if a.Notifier != nil {
+		evs, evErr := a.Deals.EvaluateAll(ctx, time.Now())
+		if evErr == nil {
+			if nErr := a.Notifier.Deals(ctx, evs, time.Now()); nErr != nil {
+				a.Log.Error("deal notifications", "err", nErr)
+			}
+		}
+	}
+	a.Changed()
+	return run, err
+}
+
+// Run blocks until ctx is cancelled.
+func (a *App) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop}
+	if a.Todo != nil {
+		loops = append(loops, a.todoLoop)
+	}
+	for _, l := range loops {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l(ctx)
+		}()
+	}
+	wg.Wait()
+}
+
+func (a *App) syncLoop(ctx context.Context) {
+	interval := a.Cfg.SyncInterval
+	first := time.Duration(0)
+	if last, err := a.Store.LastSync(ctx); err == nil && last != nil && last.FinishedAt != nil && last.Error == "" {
+		if since := time.Since(*last.FinishedAt); since < interval {
+			first = interval - since
+		}
+	}
+	a.Log.Info("next sync", "in", first.Round(time.Second))
+	timer := time.NewTimer(first)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			_, _ = a.SyncNow(ctx)
+			timer.Reset(interval)
+		}
+	}
+}
+
+func (a *App) refreshLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.changed:
+		}
+		// Debounce bursts (a recipe consuming ten ingredients).
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(1500 * time.Millisecond):
+		}
+		if a.MQTT != nil {
+			a.MQTT.Refresh()
+		}
+		if a.Todo != nil {
+			if err := a.Todo.Sync(ctx); err != nil {
+				a.Log.Warn("todo sync", "err", err)
+			}
+		}
+	}
+}
+
+func (a *App) todoLoop(ctx context.Context) {
+	t := time.NewTicker(a.Cfg.HA.TodoPoll)
+	defer t.Stop()
+	for {
+		if err := a.Todo.Sync(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			a.Log.Warn("todo sync", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (a *App) dailyLoop(ctx context.Context) {
+	at, _ := time.Parse("15:04", a.Cfg.Notify.DailyAt)
+	for {
+		now := time.Now()
+		next := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.Local)
+		if !next.After(now) {
+			next = next.AddDate(0, 0, 1)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(next)):
+		}
+		a.daily(ctx)
+	}
+}
+
+func (a *App) daily(ctx context.Context) {
+	now := time.Now()
+	if err := a.Store.PurgeShopping(ctx, now.AddDate(0, 0, -14)); err != nil {
+		a.Log.Error("purge shopping", "err", err)
+	}
+	if a.Notifier == nil {
+		a.Changed()
+		return
+	}
+	expiring, err := a.Pantry.Expiring(ctx, a.Cfg.Notify.ExpiryDays)
+	if err != nil {
+		a.Log.Error("expiring", "err", err)
+		return
+	}
+	inv, err := a.Pantry.Inventory(ctx, false)
+	if err != nil {
+		a.Log.Error("inventory", "err", err)
+		return
+	}
+	var low []pantry.StockLevel
+	for _, lv := range inv {
+		if lv.Low {
+			low = append(low, lv)
+		}
+	}
+	if err := a.Notifier.Daily(ctx, expiring, low, now); err != nil {
+		a.Log.Error("daily notifications", "err", err)
+	}
+	a.Changed()
+}

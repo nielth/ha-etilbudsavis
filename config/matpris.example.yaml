@@ -1,0 +1,57 @@
+# Copy to config/matpris.yaml. ${VAR} is read from the environment, so
+# secrets can live in .env instead of this file.
+
+# Where you shop: leaflets are fetched for stores within radius_km.
+location:
+  lat: 58.9700    # Stavanger
+  lng: 5.7331
+  radius_km: 15
+
+# Chains to track. Leave empty for all Norwegian grocery chains,
+# or "*" for every dealer on etilbudsavis (also hardware, toys ...).
+dealers: []
+
+# Leaflets change about once a week; every 6 hours catches new ones early.
+sync_interval: 6h
+timezone: Europe/Oslo
+# Language for advice, notifications, Home Assistant entity names and the
+# web UI: nb (norsk) or en (English). MCP tool descriptions stay English.
+language: nb
+# database: /data/matpris.db   # set by MATPRIS_DATABASE in Docker
+
+http:
+  addr: ":8080"
+  # How HA and your phone reach this service (links in notifications).
+  public_url: "http://matpris.lan:8080"
+  # Protects /mcp and /api with "Authorization: Bearer <token>".
+  # The read-only web UI stays open on your LAN.
+  token: "${MATPRIS_TOKEN}"
+
+mqtt:
+  url: "tcp://mosquitto:1883"     # empty disables MQTT
+  username: "${MQTT_USERNAME}"
+  password: "${MQTT_PASSWORD}"
+  discovery_prefix: homeassistant
+  base_topic: matpris
+
+homeassistant:
+  url: "http://homeassistant.local:8123"   # empty disables HA REST
+  token: "${HA_TOKEN}"                     # long-lived access token
+  # A to-do list in HA (Settings > Integrations > Local To-do).
+  todo_entity: todo.handleliste
+  checkoff_adds_stock: true
+  todo_poll: 1m
+  # Optional push notifications; events are always fired.
+  notify_services:
+    - notify.mobile_app_your_phone
+
+notifications:
+  min_rating: excellent    # or good
+  expiry_days: 3
+  daily_at: "08:00"
+
+deals:
+  lookback_days: 365
+  excellent_tolerance_pct: 3   # within 3% of the lowest seen counts as "lowest"
+  average_margin_pct: 10
+  min_history: 2               # sale weeks needed before judging

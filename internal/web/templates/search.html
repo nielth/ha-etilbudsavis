@@ -1,0 +1,25 @@
+{{define "title"}}{{t "Search"}} · Matpris{{end}}
+{{template "head" .}}
+<h1>{{t "Search offers"}}</h1>
+<form action="/search" style="display:flex;gap:12px;align-items:center;margin:10px 0 16px">
+  <input type="search" name="q" value="{{.Q}}" placeholder="{{t "e.g. kyllingfilet"}}" autofocus>
+  <label><input type="checkbox" name="history" value="1" {{if .History}}checked{{end}}> {{t "include past offers"}}</label>
+  <button>{{t "Search"}}</button>
+</form>
+{{if .Q}}
+{{if .Offers}}
+<table><thead><tr><th>{{t "Store"}}</th><th>{{t "Offer"}}</th><th class="num">{{t "Unit price"}}</th><th class="num">{{t "Price"}}</th><th class="hide-sm">{{t "Valid"}}</th></tr></thead><tbody>
+{{range .Offers}}
+<tr>
+  <td><span class="swatch" style="background:{{slotColor .DealerName}}"></span>{{.DealerName}}</td>
+  <td>{{.Heading}}<div class="muted" style="font-size:13px">{{.Description}}</div></td>
+  <td class="num">{{range $i, $p := .Analysis.Prices}}{{if $i}}<br>{{end}}<b>{{kr $p.Min}}</b>{{if gt $p.Max $p.Min}}–{{kr $p.Max}}{{end}} <span class="unit">{{$p.Base.Label}}</span>{{template "unitflags" $p}}{{end}}</td>
+  <td class="num">{{kr .Price}}{{if .PrePrice}}<div class="muted" style="font-size:13px">{{t "before %s" (kr .PrePrice)}}</div>{{end}}</td>
+  <td class="hide-sm" style="white-space:nowrap">{{short .RunFrom}} – {{short .RunTill}}{{if .Analysis.MemberOnly}} <span class="flag">{{t "member"}}</span>{{end}}</td>
+</tr>
+{{end}}
+</tbody></table>
+<p class="muted">{{t "Sorted per unit (kg, then l, then stk), cheapest first. Prices in different units are not comparable."}}</p>
+{{else}}<div class="card empty">{{t "No offers match “%s”." .Q}}</div>{{end}}
+{{end}}
+{{template "foot" .}}

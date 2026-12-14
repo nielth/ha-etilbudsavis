@@ -1,0 +1,45 @@
+{{define "title"}}{{.Eval.Product.Name}} · Matpris{{end}}
+{{template "head" .}}{{$e := .Eval}}
+<p class="muted"><a href="/">{{t "Prices"}}</a> / {{$e.Product.Category}}</p>
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h1>{{$e.Product.Name}}</h1>{{template "rating" $e.Rating}}</div>
+<p class="advice">{{$e.Advice}}</p>
+
+<div class="card" style="margin-top:16px">
+  <div class="kv">
+    <div><span>{{t "Best now"}}</span><b>{{if $e.Best}}{{kr $e.Best.Value}}{{else}}–{{end}}</b> <span class="unit">{{$e.Label}}</span></div>
+    <div><span>{{t "Lowest seen"}}</span><b>{{with $e.Stats.Lowest}}{{kr .Value}}{{else}}–{{end}}</b>{{with $e.Stats.Lowest}} <span class="unit">{{.Dealer}}, {{dateY .RunFrom}}</span>{{end}}</div>
+    <div><span>{{t "Typical sale price"}}</span><b>{{if $e.Stats.Median}}{{kr $e.Stats.Median}}{{else}}–{{end}}</b></div>
+    <div><span>{{t "Regular price"}}</span><b>{{if $e.Stats.RegularPrice}}{{kr $e.Stats.RegularPrice}}{{else}}–{{end}}</b></div>
+    <div><span>{{t "Target"}}</span><b>{{if $e.Product.TargetPrice}}{{kr $e.Product.TargetPrice}}{{else}}–{{end}}</b></div>
+    <div><span title="{{t "One per chain per leaflet week"}}">{{t "Chain-weeks on sale"}}</span><b>{{$e.Stats.Weeks}}</b></div>
+    <div><span>{{t "Stock"}}</span><b>{{qty .Stock.Quantity .Stock.Unit}}{{if not .Stock.Quantity}}0{{end}}</b>{{if .Stock.Low}} <em class="warn">{{t "low"}}</em>{{end}}</div>
+  </div>
+</div>
+
+<h2>{{t "Unit price history"}}</h2>
+<div class="card">
+  {{if .Legend}}<div class="legend">{{range .Legend}}<span><span class="swatch" style="background:{{.Color}}"></span>{{.Name}}</span>{{end}}
+  {{if $e.Stats.Lowest}}<span>– – {{t "lowest"}}</span>{{end}}{{if and $e.Stats.Median (ge $e.Stats.Weeks 2)}}<span>···· {{t "typical"}}</span>{{end}}{{if $e.Product.TargetPrice}}<span>— {{t "target"}}</span>{{end}}</div>{{end}}
+  {{.Chart}}
+  <p class="muted" style="font-size:13px;margin:6px 0 0">{{t "Each line is a chain's cheapest offer that week, drawn over the days it ran, at its price per %s. Hover for details; all offers are listed below." $e.Base}}</p>
+</div>
+
+{{define "obsrows"}}{{range .}}
+<tr>
+  <td><span class="swatch" style="background:{{slotColor .Dealer}}"></span>{{.Dealer}}</td>
+  <td>{{.Heading}}<div class="muted" style="font-size:13px">{{.Description}}</div></td>
+  <td class="num"><b>{{kr .Value}}</b>{{if gt .Unit.Max .Unit.Min}}–{{kr .Unit.Max}}{{end}}{{template "unitflags" .Unit}}</td>
+  <td class="num">{{kr .Price}}{{if .PrePrice}}<div class="muted" style="font-size:13px">{{t "before %s" (kr .PrePrice)}}</div>{{end}}</td>
+  <td class="hide-sm" style="white-space:nowrap">{{short .RunFrom}} – {{short .RunTill}}{{if .MemberOnly}} <span class="flag">{{t "member"}}</span>{{end}}{{if .Multibuy}} <span class="flag">{{.Multibuy}}</span>{{end}}</td>
+</tr>{{end}}{{end}}
+{{define "obstable"}}<table><thead><tr><th>{{t "Store"}}</th><th>{{t "Offer"}}</th><th class="num">{{t "Unit price"}}</th><th class="num">{{t "Price"}}</th><th class="hide-sm">{{t "Valid"}}</th></tr></thead><tbody>{{template "obsrows" .}}</tbody></table>{{end}}
+
+{{if $e.Current}}<h2>{{t "On offer now (%d)" (len $e.Current)}}</h2>{{template "obstable" $e.Current}}{{end}}
+{{if $e.Upcoming}}<h2>{{t "Coming up"}}</h2>{{template "obstable" $e.Upcoming}}{{end}}
+<h2>{{t "Earlier sales (%d)" (len $e.History)}}</h2>
+{{if $e.History}}{{template "obstable" $e.History}}{{else}}<div class="card empty">{{t "No earlier sales recorded yet. History builds up week by week."}}</div>{{end}}
+
+<h2>{{t "Match rule"}}</h2>
+<p class="muted">{{t "Which offers count as this product. Edit through MCP (save_product) or the household YAML."}}</p>
+<pre>{{.Rule}}</pre>
+{{template "foot" .}}

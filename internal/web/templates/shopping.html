@@ -1,0 +1,10 @@
+{{define "title"}}{{t "Shopping list"}} · Matpris{{end}}
+{{template "head" .}}
+<h1>{{t "Shopping list"}}</h1>
+<p class="muted">{{t "Mirrored to your Home Assistant to-do list. Ticking an item there adds it to stock."}}</p>
+{{if .Items}}
+<table><thead><tr><th>{{t "Item"}}</th><th class="num">{{t "Quantity"}}</th><th>{{t "Why"}}</th><th class="hide-sm">{{t "Note"}}</th></tr></thead><tbody>
+{{range .Items}}<tr class="{{if .Done}}done{{end}}"><td>{{.Name}}</td><td class="num">{{qty .Quantity .Unit}}</td><td>{{reason .Reason}}</td><td class="hide-sm muted">{{.Note}}</td></tr>{{end}}
+</tbody></table>
+{{else}}<div class="card empty">{{t "The list is empty."}}</div>{{end}}
+{{template "foot" .}}

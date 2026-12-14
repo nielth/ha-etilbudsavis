@@ -1,0 +1,21 @@
+{{define "title"}}{{t "Inventory"}} · Matpris{{end}}
+{{template "head" .}}
+<h1>{{t "At home"}}</h1>
+{{if .Expiring}}
+<h2>{{t "Use soon"}}</h2>
+<table><thead><tr><th>{{t "Product"}}</th><th class="num">{{t "Quantity"}}</th><th>{{t "Best before"}}</th><th>{{t "Where"}}</th></tr></thead><tbody>
+{{range .Expiring}}<tr><td>{{.Product}}</td><td class="num">{{qty .Quantity .Unit}}</td><td>{{pdate .BestBefore}} <span class="{{if lt .DaysLeft 1}}warn{{else}}muted{{end}}">({{if lt .DaysLeft 0}}{{t "expired"}}{{else if eq .DaysLeft 0}}{{t "today"}}{{else}}{{t "%d d" .DaysLeft}}{{end}})</span></td><td>{{.Location}}</td></tr>{{end}}
+</tbody></table>
+{{end}}
+<h2>{{t "Stock"}}</h2>
+{{if .Inventory}}
+<table><thead><tr><th>{{t "Product"}}</th><th class="num">{{t "Quantity"}}</th><th class="num">{{t "Min"}}</th><th>{{t "Lots"}}</th></tr></thead><tbody>
+{{range .Inventory}}
+<tr><td><a href="/product/{{.Product.ID}}">{{.Product.Name}}</a>{{if .Low}} <span class="warn">{{t "low"}}</span>{{end}}</td>
+<td class="num">{{if .Quantity}}{{qty .Quantity .Unit}}{{else}}0 {{.Unit}}{{end}}</td>
+<td class="num">{{if .Product.MinStock}}{{qty .Product.MinStock .Unit}}{{end}}</td>
+<td>{{range .Lots}}<div>{{qty .Quantity $.Unit}}{{if .Location}} · {{.Location}}{{end}}{{if .BestBefore}} · {{t "best before %s" (pdate .BestBefore)}}{{end}}</div>{{end}}</td></tr>
+{{end}}
+</tbody></table>
+{{else}}<div class="card empty">{{t "Nothing in stock. Tell Claude “I bought 1 kg kyllingfilet” or set stock from Home Assistant."}}</div>{{end}}
+{{template "foot" .}}

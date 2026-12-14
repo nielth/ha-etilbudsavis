@@ -1,0 +1,15 @@
+# Example only. Copy to your own stack and adjust.
+services:
+  matpris:
+    build: .
+    image: matpris:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file: .env          # MATPRIS_TOKEN, HA_TOKEN, MQTT_USERNAME, MQTT_PASSWORD
+    volumes:
+      - ./config:/config:ro
+      - matpris-data:/data
+
+volumes:
+  matpris-data:

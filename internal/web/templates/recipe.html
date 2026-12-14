@@ -1,0 +1,25 @@
+{{define "title"}}{{.Status.Recipe.Name}} · Matpris{{end}}
+{{template "head" .}}{{$s := .Status}}
+<p class="muted"><a href="/recipes">{{t "Recipes"}}</a></p>
+<h1>{{$s.Recipe.Name}}</h1>
+<p class="muted">{{if $s.Servings}}{{t "%d servings" $s.Servings}} · {{end}}{{range $i, $t := $s.Recipe.Tags}}{{if $i}}, {{end}}{{$t}}{{end}}{{if $s.Recipe.LastCooked}} · {{t "last cooked %s" (pdate $s.Recipe.LastCooked)}}{{end}}</p>
+{{if $s.Blocked}}<p class="warn">{{t "Conflicts with a preference: %s" $s.Blocked}}</p>{{end}}
+<div class="card"><div class="kv">
+  <div><span>{{t "Status"}}</span><b>{{if $s.CanCook}}{{t "Can cook"}}{{else}}{{t "%d missing" $s.MissingN}}{{end}}</b></div>
+  <div><span>{{t "Cost at today's best offers"}}</span><b>{{if $s.CostNow}}{{kr $s.CostNow}} kr{{else}}–{{end}}</b></div>
+  <div><span>{{t "At typical sale prices"}}</span><b>{{if $s.CostUsual}}{{kr $s.CostUsual}} kr{{else}}–{{end}}</b></div>
+  <div><span>{{t "Not tracked"}}</span><b>{{$s.Untracked}}</b></div>
+</div></div>
+<h2>{{t "Ingredients"}}</h2>
+<table><thead><tr><th>{{t "Ingredient"}}</th><th class="num">{{t "Needed"}}</th><th class="num">{{t "Have"}}</th><th class="hide-sm">{{t "Best offer"}}</th><th class="num">{{t "Cost"}}</th></tr></thead><tbody>
+{{range $s.Ingredients}}
+<tr><td>{{.Name}}{{if .Optional}} <span class="muted">({{t "optional"}})</span>{{end}}{{if not .Tracked}} <span class="flag">{{t "not tracked"}}</span>{{end}}</td>
+<td class="num">{{qty .Needed .Unit}}</td>
+<td class="num">{{if .Tracked}}{{if .Missing}}<span class="warn">{{qty .Have .Unit}}{{if not .Have}}0{{end}}</span>{{else}}{{qty .Have .Unit}}{{end}}{{end}}</td>
+<td class="hide-sm">{{.Deal}}{{if .Rating}} {{template "rating" .Rating}}{{end}}</td>
+<td class="num">{{if .CostNow}}{{kr .CostNow}}{{end}}</td></tr>
+{{end}}
+</tbody></table>
+{{if $s.Recipe.Instructions}}<h2>{{t "Method"}}</h2><div class="card" style="white-space:pre-wrap">{{$s.Recipe.Instructions}}</div>{{end}}
+{{if $s.Recipe.Source}}<p class="muted">{{t "Source: %s" $s.Recipe.Source}}</p>{{end}}
+{{template "foot" .}}

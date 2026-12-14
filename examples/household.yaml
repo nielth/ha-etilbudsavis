@@ -1,0 +1,202 @@
+# Starter household: common Norwegian staples with match rules tuned
+# against real leaflets. Import with:
+#
+#   matpris import examples/household.yaml
+#
+# Re-importing updates by name, so it is safe to edit and re-run.
+#
+# Matching (see README for details):
+#   include  heading must contain one term; words in a term must all appear.
+#            Substring match, because Norwegian compounds words
+#            ("kyllingfilet" also matches "kyllingfiletstrimler").
+#            "=egg" means the whole word "egg" (not "påskeegg").
+#   require  all must appear in heading or description (brand, "økologisk")
+#   exclude  none may appear in heading or description
+#   base     unit to compare in: kg, l, stk, vask, 100m
+#   min/max_unit_price  filters out things that are not the product
+#   target_price        at or below this (kr per base) is always "excellent"
+#
+# Stock: stock_unit is what you count in at home (g, kg, l, stk, pk ...).
+#   min_stock     below this: "low stock" (HA binary sensor, shopping list)
+#   target_stock  when a deal is excellent, stock up to this
+#   shelf_life_days  default best-before for new stock (freezer goods)
+
+products:
+  # --- Kjøtt og fisk ---------------------------------------------------
+  - name: Kyllingfilet
+    category: Kjøtt
+    base: kg
+    include: [kyllingfilet, kyllingbryst, "kylling filet"]
+    exclude: [pålegg, skivet, "i skiver", grillet, kokt, røkt, nuggets, panert, burger, salat, wok, ferdig, fjordland, kjøttkaker, middag, urter, "=lår", lårfilet]
+    min_unit_price: 60
+    # Raw fillet is rarely above 300 kr/kg; sliced chicken for bread
+    # (100 g packs, ~340 kr/kg) is not what we are after.
+    max_unit_price: 300
+    stock_unit: g
+    min_stock: 400
+    target_stock: 2000
+    location: fryser
+    shelf_life_days: 180
+
+  - name: Kjøttdeig storfe
+    category: Kjøtt
+    base: kg
+    include: [kjøttdeig, "karbonadedeig"]
+    exclude: [svin, kylling, kalkun, vegetar, vegansk, plant, "=lam", lamme, elgkjøtt, hjort, reinsdyr, soya]
+    max_unit_price: 300
+    stock_unit: g
+    min_stock: 400
+    target_stock: 2000
+    location: fryser
+    shelf_life_days: 120
+
+  - name: Laksefilet
+    category: Fisk
+    base: kg
+    include: [laksefilet, "laks filet", "laks loin", "laksesider", "laks porsjon", "lakseporsjoner"]
+    exclude: [røkt, gravet, gravlaks, kaldrøkt, varmrøkt, einerøkt, pålegg, sushi, "i skiver", burger, "pudding"]
+    max_unit_price: 450
+    stock_unit: g
+    location: fryser
+    shelf_life_days: 120
+
+  - name: Bacon
+    category: Kjøtt
+    base: kg
+    include: [bacon]
+    exclude: [chips, krydder, ost, dressing, burger, "smak av"]
+    stock_unit: g
+    location: kjøleskap
+
+  - name: Pinnekjøtt
+    category: Kjøtt
+    base: kg
+    include: [pinnekjøtt]
+    exclude: [saus, "ferdig", "middag", "rett", "kraft"]
+    max_unit_price: 600
+    stock_unit: kg
+    location: fryser
+
+  - name: Ribbe
+    category: Kjøtt
+    base: kg
+    include: [ribbe, tynnribbe, familieribbe]
+    exclude: [saus, nystekt, ferdigstekt, "stekt perfekt", kraft, spareribs, ribberull, fjordland, asiatisk, medisterkake, middag]
+    max_unit_price: 300
+    stock_unit: kg
+    location: fryser
+
+  # --- Meieri og egg -------------------------------------------------
+  - name: Egg
+    category: Meieri
+    base: stk
+    include: ["=egg", "frittgående egg", "økologiske egg"]
+    exclude: [påske, kinder, sjokolade, nudler, eggerøre, "egg og", marsipan, "surprise", "eggelikør", "eggnog"]
+    stock_unit: stk
+    min_stock: 6
+    target_stock: 24
+    location: kjøleskap
+
+  - name: Smør
+    category: Meieri
+    base: kg
+    include: ["=smør", meierismør, "tine smør"]
+    exclude: [peanøtt, smørbar, smøreost, "smørdeig", "smørbrød", "kakao", "shea", "nøtte", "mandel", "smørbukk", "kryddersmør", "hvitløkssmør"]
+    max_unit_price: 200
+    stock_unit: g
+    min_stock: 250
+    target_stock: 1000
+    location: kjøleskap
+
+  - name: Melk
+    category: Meieri
+    base: l
+    include: ["=melk", lettmelk, helmelk, "skummet melk", "ekstra lett"]
+    exclude: [sjokolade, kokos, havre, mandel, soya, kondens, "melkesjokolade", "kjeks", "=is", "pulver", "kakao", "drikk", "melkeris"]
+    max_unit_price: 40
+    stock_unit: l
+    min_stock: 1
+    location: kjøleskap
+
+  - name: Norvegia
+    category: Meieri
+    base: kg
+    include: [norvegia]
+    exclude: [skiver, revet, "snacks"]
+    stock_unit: g
+    min_stock: 300
+    location: kjøleskap
+
+  - name: Jarlsberg
+    category: Meieri
+    base: kg
+    include: [jarlsberg]
+    exclude: [skiver, revet, "snacks"]
+    stock_unit: g
+    location: kjøleskap
+
+  # --- Tørrvarer ---------------------------------------------------
+  - name: Kaffe
+    category: Tørrvarer
+    base: kg
+    include: [kaffe, "evergood", "friele", "ali kaffe", "kjeldsberg"]
+    exclude: [kapsler, kapsel, kaffefilter, "=filter", pads, "iskaffe", "kaffedrikk", likør, maskin, kopp, "=is", "kaffe latte", "cappuccino", "instant", "pulver", "sjokolade", "kaffebønner i sjokolade", "kaffekake", "kaffefløte", "kaffemelk", "kaffebrød"]
+    min_unit_price: 80
+    max_unit_price: 600
+    stock_unit: g
+    min_stock: 250
+    target_stock: 1500
+    location: skap
+
+  - name: Ris
+    category: Tørrvarer
+    base: kg
+    include: ["=ris", jasminris, basmatiris, fullkornsris, "parboiled", "langkornet"]
+    exclude: [risgrøt, riskrem, rispapir, "ris a la", risotto, riskake, "riskjeks", "grøtris", "melkeris", "nudler", "snacks", "puffet"]
+    stock_unit: g
+    location: skap
+
+  - name: Pasta
+    category: Tørrvarer
+    base: kg
+    include: [spaghetti, pasta, penne, fusilli, makaroni, tagliatelle, "farfalle", "fettuccine"]
+    exclude: [saus, salat, "pastasaus", "ferdigrett", "pastaret", "lasagne", "tortellini", "ravioli", "mix"]
+    max_unit_price: 150
+    stock_unit: g
+    location: skap
+
+  - name: Hvetemel
+    category: Tørrvarer
+    base: kg
+    include: [hvetemel, "siktet hvete", "sammalt hvete"]
+    stock_unit: kg
+    location: skap
+
+  # --- Frukt og grønt ----------------------------------------------
+  - name: Bananer
+    category: Frukt og grønt
+    base: kg
+    include: [banan]
+    exclude: [chips, sjokolade, "=is", smoothie, "brød", "kake", "skum", "juice"]
+    max_unit_price: 60
+    stock_unit: stk
+
+  - name: Poteter
+    category: Frukt og grønt
+    base: kg
+    include: [potet, mandelpotet]
+    exclude: [chips, potetgull, mos, pommes, stappe, potetmel, potetsalat, lefse, "båter", "gull", "rosti", "krokett", "gratin", fløtepotet, "sous vide", "=kokt", "u skall"]
+    max_unit_price: 60
+    stock_unit: kg
+
+  # --- Drikke ------------------------------------------------------
+  - name: Coca-Cola
+    category: Drikke
+    base: l
+    include: ["coca cola"]
+    stock_unit: l
+
+preferences:
+  - kind: store
+    subject: KIWI
+    note: Closest store

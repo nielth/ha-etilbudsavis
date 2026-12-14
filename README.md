@@ -1,0 +1,333 @@
+# Matpris
+
+Grocery offers from [etilbudsavis.no](https://etilbudsavis.no) with **unit price history**, a pantry
+(stock with best-before dates), recipes, a shopping list, and preferences. It publishes everything to
+Home Assistant and lets Claude run it through MCP. Written in Go, one binary, SQLite.
+
+The point: **never be fooled by "on sale".** 150 kr for 1 kg one week and 150 kr for 500 g the next
+are both "tilbud", but one is 300 kr/kg. Matpris compares every offer in kr/kg, kr/l or kr/stk
+against every sale seen before, and tells you **buy**, **good**, **average** or **wait (it was 150 kr/kg at KIWI in week 48)**.
+
+```
+PRODUCT           RATING     BEST NOW      WHERE       LOWEST SEEN
+Kyllingfilet      good       146,53 kr/kg  REMA 1000   124,55 (REMA 1000)
+Ribbe             excellent  57,00 kr/kg   Extra       57,00 (KIWI)
+Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
+```
+
+## What it does
+
+- **Syncs every grocery leaflet** near you (REMA 1000, KIWI, Extra, Coop Mega/Prix/Obs/Marked, MENY, SPAR,
+  Joker, Bunnpris, Holdbart, Jacobs, Gigaboks, …) every few hours and **keeps every offer forever**:
+  that is your price history.
+- **Unit prices you can trust** (see [below](#how-unit-prices-are-computed)): what the store printed
+  ("pr. kg 155,80") is cross-checked against price ÷ quantity; disagreements are flagged, not hidden.
+- **Products** you care about, with match rules ("kyllingfilet" but not "pålegg"), an optional target
+  price, and stock settings.
+- **Verdict per product**: best offer now, lowest seen, typical sale price, regular price, and advice.
+- **Pantry**: stock in lots with best-before dates, uses what expires first, low-stock thresholds.
+- **Recipes**: what you can cook from stock, what it costs at this week's prices vs usual, suggestions
+  that use food before it expires, and "cook" removes the ingredients from stock.
+- **Shopping list**, mirrored **both ways** with a Home Assistant to-do list. Ticking an item in HA marks it bought
+  **and adds it to stock**. Items you type in HA ("Melk 2 l") are imported.
+- **Home Assistant**: a device per product with price, lowest-seen, deal rating, **editable stock**,
+  low-stock and best-before entities; hub sensors; buttons; events and push notifications.
+- **MCP server** (HTTP and stdio) with 28 tools, so you can say *"I bought 2 kg chicken"*,
+  *"what's worth stocking up on this week?"*, *"add tacos for 4 to the list"*.
+- **Web UI** with price history charts, search over all offers (current and past), inventory, recipes.
+
+> **History starts at your first sync.** The etilbudsavis API only lists running leaflets, so there is
+> no backfill. Run it early; ratings show "New" (unknown) until a product has two sale weeks of history.
+> Set a `target_price` to get "Buy" verdicts from day one.
+
+## Quick start (Docker)
+
+```sh
+cp config/matpris.example.yaml config/matpris.yaml    # set location, MQTT, HA
+cat > .env <<EOF
+MATPRIS_TOKEN=$(openssl rand -hex 24)
+HA_TOKEN=<long-lived access token from your HA profile>
+MQTT_USERNAME=matpris
+MQTT_PASSWORD=<password>
+EOF
+docker compose -f compose.example.yaml up -d --build
+docker compose -f compose.example.yaml exec matpris matpris import /examples/household.yaml
+```
+
+Open `http://<host>:8080`. The first sync runs at start-up (about 10 s, roughly 1,500 offers).
+
+Without Docker: `go build ./cmd/matpris && ./matpris -config config/matpris.yaml serve`.
+
+### Configuration
+
+See [`config/matpris.example.yaml`](config/matpris.example.yaml). The important parts:
+
+| Key | Meaning |
+|---|---|
+| `location.lat/lng/radius_km` | Where you shop; leaflets are regional. Default: Stavanger, 15 km (covers Sandnes and Sola). |
+| `language` | `nb` (default) or `en`, for advice, notifications, HA entity names, shopping notes and the web UI. Change it and restart. Also `MATPRIS_LANGUAGE`. |
+| `dealers` | Chains to track. Empty = all grocery chains. |
+| `http.token` | Bearer token for `/mcp` and `/api`. The read-only UI stays open on your LAN. |
+| `mqtt.url` | Your broker (e.g. the Mosquitto add-on). Empty disables MQTT. |
+| `homeassistant.url/token` | For the to-do list, events and notifications. |
+| `homeassistant.todo_entity` | The HA to-do list to mirror (create one with *Local To-do*). |
+| `notifications.min_rating` | `excellent` (default) or `good`. |
+
+`${VAR}` in the file is read from the environment.
+
+## Home Assistant
+
+1. Install the **Mosquitto broker** add-on and the **MQTT** integration (if you have not already).
+2. Add a **Local To-do** list called *Handleliste* (`todo.handleliste`).
+3. Create a **long-lived access token** (your profile → Security) and put it in `.env`.
+4. Start Matpris. A **Matpris** hub device and one device per product appear under the MQTT integration.
+
+### Entities
+
+Per product (e.g. *Kyllingfilet*):
+
+| Entity | What |
+|---|---|
+| `sensor.matpris_kyllingfilet_price` | Best unit price now (kr/kg). Recorded as long-term statistics, so HA graphs it. Attributes: rating, advice, dealer, package price, valid till, lowest/median/regular price, current offers, last 12 sales, image, link. |
+| `sensor.matpris_kyllingfilet_lowest` | Lowest unit price seen. |
+| `sensor.matpris_kyllingfilet_rating` | `excellent`, `good`, `average`, `poor`, `unknown`, `none`. |
+| `number.matpris_kyllingfilet_stock` | **Editable** stock in the product's unit. Lowering it takes from the lot that expires first. |
+| `binary_sensor.matpris_kyllingfilet_low` | Below `min_stock` (only if set). |
+| `sensor.matpris_kyllingfilet_expiry` | Next best-before date. |
+
+Hub: `sensor.matpris_deals` (count, plus list in attributes), `sensor.matpris_shopping`,
+`sensor.matpris_expiring`, `sensor.matpris_low_stock`, `sensor.matpris_last_sync`, `sensor.matpris_offers`,
+`button.matpris_sync`, `button.matpris_fill_shopping` (adds low stock and stock-up deals to the list).
+
+Entities of deleted products are removed automatically. Entity IDs, rating states (`excellent`, `poor`, …),
+event names and event data keys are the same in every language, so automations keep working if you switch language.
+
+### Events
+
+| Event | When | Data |
+|---|---|---|
+| `matpris_deal` | A watched product has a deal at or above `min_rating` (once per offer) | `product`, `rating`, `unit_price`, `unit`, `price`, `dealer`, `heading`, `valid_till`, `advice`, `lowest_price`, `image`, `url` |
+| `matpris_expiring` | Daily at `daily_at`, if anything expires within `expiry_days` | `items` |
+| `matpris_low_stock` | Daily, if anything is below its minimum | `items` |
+
+If `notify_services` is set, deal and expiry notifications are also pushed directly (with image and link).
+
+### Automation examples
+
+```yaml
+# Only bother me about deals for things I am low on.
+automation:
+  - alias: Matpris – deal on something I'm low on
+    trigger:
+      - platform: event
+        event_type: matpris_deal
+    condition:
+      - "{{ is_state('binary_sensor.matpris_' ~ trigger.event.data.slug ~ '_low', 'on') }}"
+    action:
+      - service: notify.mobile_app_your_phone
+        data:
+          title: "{{ trigger.event.data.product }}: {{ trigger.event.data.unit_price }} {{ trigger.event.data.unit }}"
+          message: "{{ trigger.event.data.advice }}"
+          data:
+            image: "{{ trigger.event.data.image }}"
+            url: "{{ trigger.event.data.url }}"
+
+  # Reminder when arriving at a store with items on the list.
+  - alias: Matpris – shopping list at the store
+    trigger:
+      - platform: zone
+        entity_id: person.you
+        zone: zone.kiwi
+        event: enter
+    condition:
+      - "{{ states('sensor.matpris_shopping') | int > 0 }}"
+    action:
+      - service: notify.mobile_app_your_phone
+        data:
+          title: "Handleliste ({{ states('sensor.matpris_shopping') }})"
+          message: >
+            {{ state_attr('sensor.matpris_shopping', 'items') | map(attribute='name') | join(', ') }}
+
+  # Fill the shopping list every Sunday morning, when new leaflets are out.
+  - alias: Matpris – weekly shopping list
+    trigger:
+      - platform: time
+        at: "09:00"
+    condition:
+      - condition: time
+        weekday: [sun]
+    action:
+      - service: button.press
+        target:
+          entity_id: button.matpris_fill_shopping
+```
+
+### Dashboard cards
+
+```yaml
+# Deals this week
+type: markdown
+title: Worth buying
+content: >
+  {% for d in state_attr('sensor.matpris_deals', 'deals') %}
+  **{{ d.name }}** {{ d.unit_price }} {{ d.unit }} at {{ d.dealer }} (until {{ d.till }})
+  {{ d.advice }}
+  {% else %}Nothing special this week.{% endfor %}
+```
+
+```yaml
+# Unit price over time (built-in statistics graph)
+type: statistics-graph
+title: Kyllingfilet kr/kg
+entities:
+  - sensor.matpris_kyllingfilet_price
+  - sensor.matpris_kyllingfilet_lowest
+stat_types: [min]
+period: week
+days_to_show: 180
+```
+
+```yaml
+# Full history chart and offer list from the web UI
+type: iframe
+url: http://matpris.lan:8080/product/kyllingfilet
+aspect_ratio: 120%
+```
+
+```yaml
+# Stock you can edit
+type: entities
+title: Fryser
+entities:
+  - number.matpris_kyllingfilet_stock
+  - number.matpris_kjottdeig_storfe_stock
+  - number.matpris_laksefilet_stock
+```
+
+## MCP (Claude)
+
+Over HTTP (the server must be running):
+
+```sh
+claude mcp add --transport http matpris http://matpris.lan:8080/mcp \
+  --header "Authorization: Bearer $MATPRIS_TOKEN"
+```
+
+Or over stdio, against a local database file:
+
+```json
+{
+  "mcpServers": {
+    "matpris": { "command": "/path/to/matpris", "args": ["-config", "/path/to/matpris.yaml", "mcp"] }
+  }
+}
+```
+
+Tools: `overview`, `search_offers`, `price_history`, `best_deals`, `preview_match`, `sync_offers`,
+`list_dealers`, `list_products`, `save_product`, `delete_product`, `get_inventory`, `add_stock`,
+`use_stock`, `set_stock`, `expiring_soon`, `list_recipes`, `get_recipe`, `save_recipe`,
+`delete_recipe`, `suggest_recipes`, `cook_recipe`, `get_shopping_list`, `add_to_shopping_list`,
+`check_off_shopping_item`, `remove_shopping_item`, `fill_shopping_list`, `get_preferences`,
+`set_preference`, `remove_preference`.
+
+Things to say:
+
+- *"What's a good deal this week? Anything I should stock up on?"*
+- *"Is 189 kr/kg for laks good?"* (→ `price_history`)
+- *"Track Grandiosa, but not the Big One."* (→ `preview_match`, then `save_product`)
+- *"I bought 1.2 kg kyllingfilet, best before Friday, it's in the freezer."*
+- *"Save this recipe for 4: …"* / *"What can I make tonight?"* / *"We made the taco."*
+- *"I'm allergic to nuts. I don't like koriander."*
+
+## How unit prices are computed
+
+Each offer gets unit prices in every base it supports (kr/kg, kr/l, kr/stk, kr/vask, kr/100 m):
+
+1. **Stated**: the price the store printed. Formats differ by chain, and all of these are parsed:
+   `pr. kg 155,80` · `(174,75/kg)` · `147,50/KG` · `164,71 pr. kg` · `Enh.pris 87,38/97,08 pr. kg` ·
+   `Pr kg fra 591,85` · `Fra 125,00/kg` · `19,93–74,75/kg` · `pr. hg 29,90` · `1,25/m` · `17.50 /STK`.
+   Comparison prices (`Førpris 159,00 pr. kg`, `ORIGINAL 129,00 (10,75/L)`) are recognised and kept as the
+   *regular* price, never mistaken for the offer.
+2. **Computed**: price ÷ (size × pieces) from the API's structured quantity. Multipacks are fixed when
+   the text says `10 x 0,33 l` but the API says one piece.
+3. **Reconciled**:
+   - agree within 3% → **verified**;
+   - disagree → the printed price wins (it is the legally required one) and the offer is **flagged**,
+     with the other value kept. Real causes are drained weight (sild, rødbeter, agurker), concentrate
+     priced per finished litre (gløgg, snarkokt), and Coop member prices;
+   - off by more than 5× → a leaflet typo (`Fra 125,00/l` for 13,33 kr/l soda): the computed value wins,
+     still flagged;
+   - sold by weight (`Hel. Pr kg / Skivet 249,00 pr kg`) → the range of both.
+
+Tested against a full week of real leaflets (1,446 offers): 681 verified, 67 printed only,
+698 computed only, 27 flagged mismatches, every one of them inspected.
+
+## How deals are rated
+
+For each product, every matching offer is an observation. Past observations (the cheapest per chain per week)
+give the **lowest**, **typical** (median) and **regular** (from `førpris`) unit prices.
+
+| Rating | When |
+|---|---|
+| **excellent** (*Buy*) | at or below your `target_price`, or within 3% of the lowest ever seen (or a new low) |
+| **good** | at or below the typical sale price |
+| **average** | up to 10% above the typical sale price |
+| **poor** (*Wait*) | more than that: the advice says when and where it was cheaper |
+| **unknown** (*New*) | fewer than 2 past sale weeks |
+| **none** | not on offer now |
+
+Comparisons use the cheapest variant's unit price (the lower end of "fra"/variant ranges).
+
+## Matching products to offers
+
+```yaml
+- name: Kyllingfilet
+  base: kg                      # compare in kr/kg
+  include: [kyllingfilet, kyllingbryst]  # heading contains one of these
+  exclude: [pålegg, "i skiver", "=lår"]  # none of these in heading or description
+  max_unit_price: 300           # sliced chicken for bread is ~340 kr/kg
+  target_price: 130             # always "Buy" at or below this
+  stock_unit: g
+  min_stock: 400
+  target_stock: 2000            # "fill shopping list" stocks up to this on excellent deals
+  location: fryser
+  shelf_life_days: 180
+```
+
+- Terms are **substrings**, because Norwegian compounds words (`kyllingfilet` matches `kyllingfiletstrimler`).
+- Prefix `=` for a **whole word** (`=egg` matches `EGG 12 STK`, not `påskeegg`).
+- A term with several words needs all of them (`"evergood kaffe"`).
+- `min_unit_price` / `max_unit_price` remove look-alikes that the price gives away.
+- Use the `preview_match` MCP tool to see what a rule catches *and* what it rejects before saving.
+
+[`examples/household.yaml`](examples/household.yaml) has 18 staples with rules tuned against real leaflets.
+
+## CLI
+
+```
+matpris serve          everything: sync loop, HA, web UI, MCP over HTTP
+matpris mcp            MCP over stdio
+matpris sync           fetch leaflets once
+matpris import FILE    import products / recipes / preferences (upsert by name)
+matpris reanalyze      recompute unit prices of stored offers (after parser updates)
+matpris deals          print the verdict per product
+matpris health         container health check
+```
+
+## Development
+
+```sh
+go test ./...                     # unit, store, MCP end-to-end, HA to-do sync against a fake HA
+EXPLORE=1 go test ./internal/unitprice -run Explore -v   # parser report over the real fixture week
+EXPLORE=1 go test ./internal/seed -run Explore -v        # what each example product matches
+```
+
+`testdata/offers_2026w51.json` is a real week of leaflets (all Norwegian grocery chains, Oslo), used as a
+regression fixture.
+
+Layout: `internal/tjek` (API client) · `unitprice` (parser) · `match` · `store` (SQLite) · `ingest` ·
+`deals` (ratings) · `pantry` (stock, recipes, shopping) · `ha` (MQTT, REST, to-do, notify) ·
+`mcpserver` · `web` · `app` (wiring and loops).
+
+To add a language: copy `internal/i18n/nb.go`, translate the values, and register it in `catalogs` and
+`config.Validate`. `go test ./internal/i18n` fails on any text that has no translation.
