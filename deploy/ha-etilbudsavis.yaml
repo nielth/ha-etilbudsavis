@@ -42,3 +42,10 @@ notifications:
 # Claude checks word-matched offers (key from ANTHROPIC_API_KEY in .env).
 ai:
   model: claude-haiku-5-5
+
+# Recipe websites (schema.org recipes from their sitemaps), checked weekly.
+recipes:
+  every: 168h
+  sources:
+    - name: Det glade kjøkken
+      sitemap: https://detgladekjokken.no/sitemap_index.xml

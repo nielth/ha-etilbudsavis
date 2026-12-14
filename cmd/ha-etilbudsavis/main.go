@@ -57,6 +57,7 @@ commands:
   reanalyze    recompute unit prices for all stored offers
   deals        print the verdict for every product
   check        let Claude check this week's matched offers, and print its verdicts
+  recipes      read new and changed recipes from the recipe websites (recipes.sources)
   health       exit 0 if the local server answers (for Docker)
   version
 `)
@@ -140,6 +141,8 @@ func run() error {
 		return err
 	case "deals":
 		return printDeals(ctx, a)
+	case "recipes":
+		return a.SyncRecipes(ctx)
 	case "check":
 		if a.Checker == nil {
 			return errors.New("check needs an Anthropic API key (ai.api_key or ANTHROPIC_API_KEY)")

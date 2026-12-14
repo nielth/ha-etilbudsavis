@@ -223,6 +223,31 @@ CREATE TABLE offer_checks (
 ALTER TABLE offers ADD COLUMN page_image TEXT NOT NULL DEFAULT '';
 ALTER TABLE catalogs ADD COLUMN has_pages INTEGER NOT NULL DEFAULT 0;
 `,
+	// 5: recipes read from recipe websites (kept apart from the user's own)
+	`
+CREATE TABLE web_recipes (
+	url           TEXT PRIMARY KEY,
+	source        TEXT NOT NULL,
+	is_recipe     INTEGER NOT NULL DEFAULT 1,
+	name          TEXT NOT NULL DEFAULT '',
+	description   TEXT NOT NULL DEFAULT '',
+	image         TEXT NOT NULL DEFAULT '',
+	ingredients   TEXT NOT NULL DEFAULT '[]',
+	instructions  TEXT NOT NULL DEFAULT '[]',
+	servings      TEXT NOT NULL DEFAULT '',
+	total_minutes INTEGER NOT NULL DEFAULT 0,
+	category      TEXT NOT NULL DEFAULT '',
+	keywords      TEXT NOT NULL DEFAULT '',
+	published     INTEGER NOT NULL DEFAULT 0,
+	lastmod       TEXT NOT NULL DEFAULT '',
+	fetched_at    INTEGER NOT NULL
+);
+CREATE INDEX web_recipes_source ON web_recipes(source, is_recipe);
+CREATE TABLE web_recipe_sources (
+	name      TEXT PRIMARY KEY,
+	last_sync INTEGER NOT NULL
+);
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

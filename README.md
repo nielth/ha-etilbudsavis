@@ -32,8 +32,10 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
   **and adds it to stock**. Items you type in HA ("Melk 2 l") are imported.
 - **Home Assistant**: a device per product with price, lowest-seen, deal rating, **editable stock**,
   low-stock and best-before entities; hub sensors; buttons; events and push notifications.
-- **MCP server** (HTTP and stdio) with 28 tools, so you can say *"I bought 2 kg chicken"*,
+- **MCP server** (HTTP and stdio) with 32 tools, so you can say *"I bought 2 kg chicken"*,
   *"what's worth stocking up on this week?"*, *"add tacos for 4 to the list"*.
+- **Recipe websites**: recipes (schema.org) read from sites you list, checked weekly, searchable by
+  what you have: *"a recipe from Det glade kjøkken with søtpotet and fløte"*.
 - **Web UI** with price history charts, search over all offers (current and past), inventory, recipes.
 
 > **History starts at your first sync.** The etilbudsavis API only lists running leaflets, so there is
@@ -70,6 +72,7 @@ See [`config/ha-etilbudsavis.example.yaml`](config/ha-etilbudsavis.example.yaml)
 | `homeassistant.todo_entity` | The HA to-do list to mirror (create one with *Local To-do*). |
 | `notifications.min_rating` | `excellent` (default) or `good`: which deals fire `etilbudsavis_deal`, and what the weekly digest lists without Claude. |
 | `notifications.weekly_day/weekly_at` | When the weekly "worth buying" push goes out. Default `monday` `10:00`. |
+| `recipes.sources` / `recipes.every` | Recipe websites to read: `name` and `sitemap` (sitemap or sitemap index URL). Only new and changed pages are fetched, one per second, respecting robots.txt; checked every `every` (default `168h`). Only add sites you may copy recipes from. |
 | `ai.api_key` / `ai.model` | Optional Claude check of matched offers (see below). Also `ANTHROPIC_API_KEY`. Default model `claude-haiku-5-5`. |
 
 `${VAR}` in the file is read from the environment.
@@ -234,7 +237,7 @@ Or over stdio, against a local database file:
 Tools: `overview`, `search_offers`, `price_history`, `best_deals`, `preview_match`, `sync_offers`,
 `list_dealers`, `list_products`, `save_product`, `delete_product`, `get_inventory`, `add_stock`,
 `use_stock`, `set_stock`, `expiring_soon`, `list_recipes`, `get_recipe`, `save_recipe`,
-`delete_recipe`, `suggest_recipes`, `cook_recipe`, `get_shopping_list`, `add_to_shopping_list`,
+`delete_recipe`, `suggest_recipes`, `meal_ideas`, `search_web_recipes`, `get_web_recipe`, `cook_recipe`, `get_shopping_list`, `add_to_shopping_list`,
 `check_off_shopping_item`, `remove_shopping_item`, `fill_shopping_list`, `get_preferences`,
 `set_preference`, `remove_preference`.
 
@@ -329,6 +332,7 @@ ha-etilbudsavis import FILE    import products / recipes / preferences (upsert b
 ha-etilbudsavis reanalyze      recompute unit prices of stored offers (after parser updates)
 ha-etilbudsavis deals          print the verdict per product
 ha-etilbudsavis check          let Claude check this week's matched offers and print its verdicts
+ha-etilbudsavis recipes        read new and changed recipes from the recipe websites now
 ha-etilbudsavis health         container health check
 ```
 

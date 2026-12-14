@@ -60,6 +60,7 @@ var nb = map[string]string{
 	"%d ingredient(s) on a good sale":           "%d ingrediens(er) på godt tilbud",
 	"cheaper than usual (%s vs %s kr)":          "billigere enn vanlig (%s mot %s kr)",
 	"cooked recently":                           "laget nylig",
+	"uses %s":                                   "bruker %s",
 	"uses %s before it expires":                 "bruker %s før den går ut",
 	"have %s %s.":                               "har %s %s.",
 	"stock up.":                                 "fyll opp.",

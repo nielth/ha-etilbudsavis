@@ -388,8 +388,9 @@ type Suggestion struct {
 
 // SuggestRecipes ranks recipes by what is in stock, what is on sale,
 // rating and how long since they were cooked. Recipes with an allergy
-// or dislike are left out.
-func (s *Service) SuggestRecipes(ctx context.Context, limit int) ([]Suggestion, error) {
+// or dislike are left out. have lists food the user says they have now
+// ("kjøttdeig", "røde linser"): recipes using it rank first.
+func (s *Service) SuggestRecipes(ctx context.Context, limit int, have ...string) ([]Suggestion, error) {
 	recipes, err := s.Store.Recipes(ctx)
 	if err != nil {
 		return nil, err
@@ -413,6 +414,12 @@ func (s *Service) SuggestRecipes(ctx context.Context, limit int) ([]Suggestion, 
 			continue
 		}
 		sg := Suggestion{RecipeStatus: st}
+		if uses := usesFood(r, have); len(uses) > 0 {
+			sg.Score += 30 * float64(len(uses))
+			sg.Reason = append(sg.Reason, i18n.T("uses %s", strings.Join(uses, ", ")))
+		} else if len(have) > 0 {
+			sg.Score -= 30
+		}
 		tracked := len(r.Ingredients) - st.Untracked
 		if tracked > 0 {
 			have := float64(tracked-st.MissingN) / float64(tracked)
@@ -461,6 +468,34 @@ func (s *Service) SuggestRecipes(ctx context.Context, limit int) ([]Suggestion, 
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// usesFood returns the foods in have that a recipe uses. "røde linser"
+// matches the ingredient "linser, røde" and "rødelinser": every word of
+// the food must appear in one ingredient.
+func usesFood(r store.Recipe, have []string) []string {
+	var out []string
+	for _, food := range have {
+		words := strings.Fields(match.Normalize(food))
+		if len(words) == 0 {
+			continue
+		}
+		for _, ing := range r.Ingredients {
+			text := match.Normalize(ing.Name)
+			all := true
+			for _, w := range words {
+				if !strings.Contains(text, w) {
+					all = false
+					break
+				}
+			}
+			if all {
+				out = append(out, strings.TrimSpace(food))
+				break
+			}
+		}
+	}
+	return out
 }
 
 func blockedBy(r store.Recipe, prefs []store.Preference) string {

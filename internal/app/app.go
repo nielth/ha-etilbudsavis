@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"ha-etilbudsavis/internal/pantry"
 	"ha-etilbudsavis/internal/store"
 	"ha-etilbudsavis/internal/tjek"
+	"ha-etilbudsavis/internal/webrecipes"
 )
 
 type App struct {
@@ -27,10 +29,11 @@ type App struct {
 	Deals    *deals.Engine
 	Pantry   *pantry.Service
 	Checker  *aicheck.Checker // nil without an Anthropic API key
-	MQTT     *ha.Publisher    // nil when MQTT is not configured
-	REST     *ha.REST         // nil when HA is not configured
-	Todo     *ha.TodoSync     // nil when HA is not configured
-	Notifier *ha.Notifier     // nil when HA is not configured
+	Recipes  *webrecipes.Crawler
+	MQTT     *ha.Publisher // nil when MQTT is not configured
+	REST     *ha.REST      // nil when HA is not configured
+	Todo     *ha.TodoSync  // nil when HA is not configured
+	Notifier *ha.Notifier  // nil when HA is not configured
 	Log      *slog.Logger
 
 	changed chan struct{}
@@ -62,6 +65,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	if cfg.AI.APIKey != "" {
 		a.Checker = aicheck.New(st, cfg.AI.APIKey, cfg.AI.Model, log.With("part", "aicheck"))
 	}
+	a.Recipes = webrecipes.New(st, log.With("part", "recipes"))
 	if cfg.HA.URL != "" {
 		a.REST = ha.NewREST(cfg.HA.URL, cfg.HA.Token)
 		if cfg.HA.TodoEntity != "" {
@@ -195,7 +199,7 @@ func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
 // Run blocks until ctx is cancelled.
 func (a *App) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop, a.weeklyLoop}
+	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop, a.weeklyLoop, a.recipesLoop}
 	if a.Todo != nil {
 		loops = append(loops, a.todoLoop)
 	}
@@ -364,4 +368,64 @@ func (a *App) daily(ctx context.Context) {
 		a.Log.Error("daily notifications", "err", err)
 	}
 	a.Changed()
+}
+
+// RecipeSources are the configured recipe websites.
+func (a *App) RecipeSources() []webrecipes.Source {
+	var out []webrecipes.Source
+	for _, s := range a.Cfg.Recipes.Sources {
+		out = append(out, webrecipes.Source{Name: s.Name, Sitemap: s.Sitemap})
+	}
+	return out
+}
+
+// SyncRecipes crawls every recipe website now.
+func (a *App) SyncRecipes(ctx context.Context) error {
+	srcs := a.RecipeSources()
+	if len(srcs) == 0 {
+		return webrecipes.ErrNoSources
+	}
+	var errs []error
+	for _, src := range srcs {
+		if _, err := a.Recipes.Sync(ctx, src); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", src.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// recipesLoop checks the recipe websites for new recipes every
+// recipes.every (a week by default). A crawl cut short by a restart is
+// finished at the next start, since only unseen pages are fetched.
+func (a *App) recipesLoop(ctx context.Context) {
+	if len(a.Cfg.Recipes.Sources) == 0 {
+		return
+	}
+	for {
+		next := a.Cfg.Recipes.Every
+		for _, src := range a.RecipeSources() {
+			last, err := a.Store.LastWebRecipeSync(ctx, src.Name)
+			if err != nil {
+				a.Log.Warn("recipes", "err", err)
+				next = min(next, time.Hour)
+				continue
+			}
+			if due := time.Until(last.Add(a.Cfg.Recipes.Every)); due > 0 {
+				next = min(next, due)
+				continue
+			}
+			if _, err := a.Recipes.Sync(ctx, src); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				a.Log.Warn("recipes sync", "source", src.Name, "err", err)
+				next = min(next, time.Hour) // try again soon
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(next):
+		}
+	}
 }

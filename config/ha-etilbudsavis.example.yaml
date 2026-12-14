@@ -63,3 +63,11 @@ deals:
 ai:
   api_key: "${ANTHROPIC_API_KEY}"
   model: claude-haiku-5-5
+
+# Recipe websites to read (schema.org Recipe pages in their sitemaps).
+# Only add sites you are allowed to copy recipes from.
+# recipes:
+#   every: 168h
+#   sources:
+#     - name: Det glade kjøkken
+#       sitemap: https://detgladekjokken.no/sitemap_index.xml

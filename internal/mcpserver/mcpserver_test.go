@@ -22,6 +22,11 @@ import (
 )
 
 func session(t *testing.T) *mcp.ClientSession {
+	cs, _ := sessionApp(t)
+	return cs
+}
+
+func sessionApp(t *testing.T) (*mcp.ClientSession, *app.App) {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Database = ":memory:"
@@ -67,7 +72,7 @@ func session(t *testing.T) *mcp.ClientSession {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	return cs
+	return cs, a
 }
 
 func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) map[string]any {
@@ -159,6 +164,30 @@ func TestToolsEndToEnd(t *testing.T) {
 		t.Errorf("suggest %v", sg)
 	}
 
+	// "I have red lentils": the recipe using them ranks first.
+	call(t, cs, "save_recipe", map[string]any{"name": "Linsesuppe", "servings": 4,
+		"ingredients": []map[string]any{{"name": "Røde linser", "quantity": 300, "unit": "g"}, {"name": "Løk", "quantity": 1, "unit": "stk"}}})
+	for _, food := range []string{"røde linser", "kjøttdeig"} {
+		want := map[string]string{"røde linser": "Linsesuppe", "kjøttdeig": "Taco"}[food]
+		sh := call(t, cs, "suggest_recipes", map[string]any{"have": []string{food}})
+		first := sh["suggestions"].([]any)[0].(map[string]any)
+		if first["recipe"] != want || !strings.Contains(fmt.Sprint(first["reasons"]), food) {
+			t.Errorf("have %s: first %v", food, first)
+		}
+	}
+	mi := call(t, cs, "meal_ideas", map[string]any{})
+	if !strings.Contains(fmt.Sprint(mi["usual_ingredients"]), "Røde linser") || !strings.Contains(fmt.Sprint(mi["allergies"]), "koriander") ||
+		len(mi["saved_recipes"].([]any)) != 2 || mi["guidance"] == "" {
+		t.Errorf("meal_ideas %v", mi)
+	}
+	// Offers are only for products the household buys.
+	bought := fmt.Sprint(mi["products_they_buy"])
+	for _, o := range mi["on_sale_they_buy"].([]any) {
+		if p := o.(map[string]any)["product"].(string); !strings.Contains(bought, p) {
+			t.Errorf("offer for %s, which they do not buy", p)
+		}
+	}
+
 	fl := call(t, cs, "fill_shopping_list", map[string]any{"recipes": []map[string]any{{"name": "Taco"}}})
 	if len(fl["added_or_updated"].([]any)) < 2 {
 		t.Errorf("fill %v", fl)
@@ -210,5 +239,38 @@ func TestToolsEndToEnd(t *testing.T) {
 	bd := call(t, cs, "best_deals", map[string]any{"min_rating": "excellent"})
 	if bd["count"].(float64) < 1 {
 		t.Errorf("best_deals: %v", bd)
+	}
+}
+
+func TestWebRecipes(t *testing.T) {
+	cs, a := sessionApp(t)
+	a.Cfg.Recipes.Sources = []config.RecipeSource{{Name: "Det glade kjøkken", Sitemap: "https://detgladekjokken.no/sitemap_index.xml"}}
+	ctx := context.Background()
+	for _, r := range []store.WebRecipe{
+		{URL: "https://dgk/a", Name: "Søtpotetsuppe", Ingredients: []string{"2 søtpoteter", "3 dl matfløte"}, Instructions: []string{"Kok."}},
+		{URL: "https://dgk/b", Name: "Torskegrateng", Ingredients: []string{"torsk", "fløte"}},
+		{URL: "https://other/c", Name: "Søtpotetmos", Ingredients: []string{"søtpotet", "fløte"}},
+	} {
+		r.Source, r.IsRecipe, r.FetchedAt = "Det glade kjøkken", true, time.Now()
+		if r.URL == "https://other/c" {
+			r.Source = "Annet"
+		}
+		if err := a.Store.SaveWebRecipe(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(t, cs, "set_preference", map[string]any{"kind": "dislike", "subject": "torsk"})
+	res := call(t, cs, "search_web_recipes", map[string]any{"have": []string{"søtpotet", "fløte"}, "source": "detgladekjokken.no"})
+	got := res["results"].([]any)
+	if len(got) != 1 || got[0].(map[string]any)["name"] != "Søtpotetsuppe" {
+		t.Errorf("search %v", res)
+	}
+	info := call(t, cs, "search_web_recipes", map[string]any{})
+	if !strings.Contains(fmt.Sprint(info["sources"]), "recipes:2") {
+		t.Errorf("sources %v", info)
+	}
+	r := call(t, cs, "get_web_recipe", map[string]any{"recipe": "https://dgk/a"})
+	if r["name"] != "Søtpotetsuppe" || len(r["ingredients"].([]any)) != 2 {
+		t.Errorf("get %v", r)
 	}
 }

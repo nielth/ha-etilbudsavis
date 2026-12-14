@@ -21,6 +21,7 @@ import (
 	"ha-etilbudsavis/internal/pantry"
 	"ha-etilbudsavis/internal/store"
 	"ha-etilbudsavis/internal/unitprice"
+	"ha-etilbudsavis/internal/webrecipes"
 )
 
 const instructions = `Etilbudsavis tracks Norwegian grocery leaflet offers (etilbudsavis.no) and the user's household:
@@ -38,6 +39,8 @@ Workflow tips:
 - When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock). Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
 - add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
+- Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit.
+- Recipes: "I have X and Y, what can I make?" -> suggest_recipes with have=[X, Y] first; if no saved recipe fits, or the user wants something new, meal_ideas and invent a dish from what the household usually eats (never around food they do not buy just because it is on sale). Offer to save it with save_recipe. "What can I make?" without foods -> suggest_recipes (stock, deals, expiring).
 - Quantities: g, kg, ml, dl, l, stk, pk, ss, ts.`
 
 // languageNote tells the model which language the household uses. Text
@@ -178,6 +181,17 @@ type saveRecipeIn struct {
 	CreateProducts bool           `json:"create_products,omitempty" jsonschema:"create products for unlinked ingredients so stock and prices are tracked"`
 }
 
+type webSearchIn struct {
+	Have   []string `json:"have,omitempty" jsonschema:"food the user has, e.g. ['søtpotet', 'fløte']: recipes must use at least one"`
+	Query  string   `json:"query,omitempty" jsonschema:"words that must appear (name, category, keywords or ingredients), e.g. 'suppe' or 'middag'"`
+	Source string   `json:"source,omitempty" jsonschema:"one website by name, e.g. 'Det glade kjøkken'; empty for all"`
+	Limit  int      `json:"limit,omitempty" jsonschema:"max results, default 8"`
+}
+
+type webRecipeRef struct {
+	Recipe string `json:"recipe" jsonschema:"the recipe's url (from search_web_recipes) or name"`
+}
+
 type recipeRef struct {
 	Name     string `json:"name" jsonschema:"recipe name"`
 	Servings int    `json:"servings,omitempty" jsonschema:"scale to this many servings"`
@@ -189,6 +203,11 @@ type listRecipesIn struct {
 
 type limitIn struct {
 	Limit int `json:"limit,omitempty"`
+}
+
+type suggestIn struct {
+	Limit int      `json:"limit,omitempty"`
+	Have  []string `json:"have,omitempty" jsonschema:"food the user says they have now, e.g. ['kjøttdeig', 'røde linser']: recipes using it rank first"`
 }
 
 type shopAddIn struct {
@@ -242,7 +261,10 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "get_recipe", "A recipe with ingredient stock status and cost now vs usual.", true, h.getRecipe)
 	add(s, "save_recipe", "Create or replace a recipe. Ingredients link to products by name for stock and price tracking.", false, h.saveRecipe)
 	add(s, "delete_recipe", "Delete a recipe.", false, h.deleteRecipe)
-	add(s, "suggest_recipes", "What to cook: ranks recipes by stock, deals, expiring food, rating and variety. Respects allergies/dislikes.", true, h.suggestRecipes)
+	add(s, "suggest_recipes", "What to cook from the saved recipes: ranks them by stock, food the user says they have (have), deals, expiring food, rating and variety. Respects allergies/dislikes.", true, h.suggestRecipes)
+	add(s, "meal_ideas", "Everything needed to invent a NEW dish the household would eat: usual ingredients (from their recipes, products and likes), dislikes/allergies/diets, what is in stock or expiring, and this week's offers on food they buy. Use it for ideas beyond the saved recipes; save one with save_recipe if the user wants to keep it.", true, h.mealIdeas)
+	add(s, "search_web_recipes", "Search recipes collected from recipe websites (not the user's own): by food they have and/or words. Leaves out recipes with disliked or allergy foods. Without arguments: which websites and how many recipes.", true, h.searchWebRecipes)
+	add(s, "get_web_recipe", "A recipe from a recipe website: ingredients, steps, time, servings, link. To keep it, save_recipe with its ingredients and source = its url.", true, h.getWebRecipe)
 	add(s, "cook_recipe", "Mark a recipe cooked: removes its ingredients from stock.", false, h.cookRecipe)
 
 	add(s, "get_shopping_list", "The shopping list (mirrored to Home Assistant), with best deal per item.", true, h.getShopping)
@@ -868,12 +890,12 @@ func (h *handlers) deleteRecipe(ctx context.Context, in recipeRef) (any, error) 
 	return map[string]any{"deleted": r.Name}, h.a.Store.DeleteRecipe(ctx, r.ID)
 }
 
-func (h *handlers) suggestRecipes(ctx context.Context, in limitIn) (any, error) {
+func (h *handlers) suggestRecipes(ctx context.Context, in suggestIn) (any, error) {
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 5
 	}
-	sg, err := h.a.Pantry.SuggestRecipes(ctx, limit)
+	sg, err := h.a.Pantry.SuggestRecipes(ctx, limit, in.Have...)
 	if err != nil {
 		return nil, err
 	}
@@ -1095,4 +1117,199 @@ func containsFold(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// mealIdeas gathers what Claude needs to invent a dish the household
+// would actually eat. Offers are only for products the household buys
+// (tracked or in the pantry), so a cod sale does not become a cod dinner
+// for people who never eat cod.
+func (h *handlers) mealIdeas(ctx context.Context, _ empty) (any, error) {
+	now := time.Now()
+	recipes, err := h.a.Store.Recipes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prefs, err := h.a.Store.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	products, err := h.a.Store.Products(ctx)
+	if err != nil {
+		return nil, err
+	}
+	evs, err := h.a.Deals.EvaluateAll(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	stock, err := h.a.Pantry.Inventory(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// Usual ingredients: how many saved recipes use each one.
+	count := map[string]int{}
+	names := map[string]string{}
+	var saved []string
+	for _, r := range recipes {
+		saved = append(saved, r.Name)
+		seen := map[string]bool{}
+		for _, ing := range r.Ingredients {
+			k := strings.ToLower(strings.TrimSpace(ing.Name))
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			count[k]++
+			names[k] = strings.TrimSpace(ing.Name)
+		}
+	}
+	type usual struct {
+		Name    string `json:"name"`
+		Recipes int    `json:"in_recipes"`
+	}
+	var usualIng []usual
+	for k, n := range count {
+		usualIng = append(usualIng, usual{names[k], n})
+	}
+	sort.Slice(usualIng, func(i, j int) bool {
+		if usualIng[i].Recipes != usualIng[j].Recipes {
+			return usualIng[i].Recipes > usualIng[j].Recipes
+		}
+		return usualIng[i].Name < usualIng[j].Name
+	})
+	var bought []string
+	for _, p := range products {
+		bought = append(bought, p.Name)
+	}
+	byKind := map[string][]string{}
+	for _, p := range prefs {
+		v := p.Subject
+		if p.Note != "" {
+			v += " (" + p.Note + ")"
+		}
+		byKind[p.Kind] = append(byKind[p.Kind], v)
+	}
+
+	var have []map[string]any
+	for _, lv := range stock {
+		if lv.Quantity <= 0 {
+			continue
+		}
+		m := map[string]any{"name": lv.Product.Name, "quantity": pantry.FormatQty(lv.Quantity, lv.Unit)}
+		if lv.NextExpiry != nil {
+			m["best_before"] = lv.NextExpiry.Local().Format("2006-01-02")
+			if lv.NextExpiry.Sub(now) < 4*24*time.Hour {
+				m["use_soon"] = true
+			}
+		}
+		have = append(have, m)
+	}
+	var sale []map[string]any
+	for _, ev := range evs {
+		b := ev.Best
+		if b == nil {
+			continue
+		}
+		name := b.Heading
+		if b.Label != "" {
+			name = b.Label
+		}
+		sale = append(sale, map[string]any{"product": ev.Product.Name, "offer": name, "dealer": b.Dealer,
+			"unit_price": deals.FormatKr(b.Value()) + " " + ev.Label, "rating": ev.Rating})
+	}
+	return map[string]any{
+		"saved_recipes":     saved,
+		"usual_ingredients": usualIng,
+		"products_they_buy": bought,
+		"likes":             byKind["like"],
+		"dislikes":          byKind["dislike"],
+		"allergies":         byKind["allergy"],
+		"diets":             byKind["diet"],
+		"in_stock":          have,
+		"on_sale_they_buy":  sale,
+		"guidance": "Build dishes from usual_ingredients, products_they_buy, likes and in_stock, preferring what is use_soon or on_sale_they_buy. " +
+			"Never use dislikes or allergies. Do not build a dish around food that appears nowhere above (for example fish they never buy) just because it is cheap, unless the user asks for something new. " +
+			"Do not repeat saved_recipes. Basics (salt, oil, spices, onion, garlic) can be assumed.",
+	}, nil
+}
+
+func (h *handlers) searchWebRecipes(ctx context.Context, in webSearchIn) (any, error) {
+	counts, synced, err := h.a.Store.WebRecipeSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var sources []map[string]any
+	for _, src := range h.a.RecipeSources() {
+		m := map[string]any{"name": src.Name, "recipes": counts[src.Name]}
+		if t, ok := synced[src.Name]; ok {
+			m["last_checked"] = t.Local().Format("2006-01-02")
+		} else {
+			m["last_checked"] = "first read in progress"
+		}
+		sources = append(sources, m)
+	}
+	if len(in.Have) == 0 && strings.TrimSpace(in.Query) == "" {
+		return map[string]any{"sources": sources}, nil
+	}
+	source := in.Source
+	if source != "" {
+		// Accept "det glade kjøkken", "detgladekjokken.no" and the like.
+		want := siteKey(source)
+		for _, src := range h.a.RecipeSources() {
+			if n := siteKey(src.Name); strings.Contains(n, want) || strings.Contains(want, n) {
+				source = src.Name
+			}
+		}
+	}
+	all, err := h.a.Store.WebRecipes(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	prefs, err := h.a.Store.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var avoid []string
+	for _, p := range prefs {
+		if p.Kind == "dislike" || p.Kind == "allergy" {
+			avoid = append(avoid, p.Subject)
+		}
+	}
+	limit := in.Limit
+	if limit <= 0 || limit > 30 {
+		limit = 8
+	}
+	hits := webrecipes.Search(all, in.Have, in.Query, avoid, limit)
+	out := []map[string]any{}
+	for _, hit := range hits {
+		r := hit.Recipe
+		m := map[string]any{"name": r.Name, "source": r.Source, "url": r.URL, "ingredients": len(r.Ingredients)}
+		if len(hit.Uses) > 0 {
+			m["uses"] = hit.Uses
+		}
+		if r.TotalMinutes > 0 {
+			m["minutes"] = r.TotalMinutes
+		}
+		if r.Category != "" {
+			m["category"] = r.Category
+		}
+		out = append(out, m)
+	}
+	return map[string]any{"count": len(out), "results": out, "searched": len(all), "sources": sources}, nil
+}
+
+func (h *handlers) getWebRecipe(ctx context.Context, in webRecipeRef) (any, error) {
+	r, err := h.a.Store.GetWebRecipe(ctx, in.Recipe)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("no web recipe %q; use search_web_recipes", in.Recipe)
+	}
+	return r, err
+}
+
+var asciiFold = strings.NewReplacer("ø", "o", "æ", "ae", "å", "a", " ", "")
+
+// siteKey compares website names loosely: "Det glade kjøkken" and
+// "detgladekjokken.no" match (the caller checks containment both ways).
+func siteKey(s string) string {
+	return asciiFold.Replace(match.Normalize(s))
 }

@@ -26,6 +26,19 @@ type Config struct {
 	Notify       Notify        `yaml:"notifications"`
 	Deals        Deals         `yaml:"deals"`
 	AI           AI            `yaml:"ai"`
+	Recipes      Recipes       `yaml:"recipes"`
+}
+
+// Recipes are recipe websites to read (schema.org Recipe pages listed in
+// their sitemaps). They are checked for new recipes every Every.
+type Recipes struct {
+	Sources []RecipeSource `yaml:"sources"`
+	Every   time.Duration  `yaml:"every"`
+}
+
+type RecipeSource struct {
+	Name    string `yaml:"name"`
+	Sitemap string `yaml:"sitemap"`
 }
 
 type Location struct {
@@ -113,6 +126,7 @@ func Default() Config {
 		HA:           HA{TodoEntity: "todo.handleliste", TodoPoll: time.Minute},
 		Notify:       Notify{MinRating: "excellent", ExpiryDays: 3, DailyAt: "08:00", WeeklyDay: "monday", WeeklyAt: "10:00"},
 		Deals:        Deals{LookbackDays: 365, ExcellentTolerancePct: 3, AverageMarginPct: 10, MinHistory: 2},
+		Recipes:      Recipes{Every: 7 * 24 * time.Hour},
 	}
 }
 
@@ -179,6 +193,14 @@ func (c Config) Validate() error {
 	}
 	if _, err := time.LoadLocation(c.TimeZone); err != nil {
 		errs = append(errs, fmt.Errorf("timezone: %w", err))
+	}
+	for _, r := range c.Recipes.Sources {
+		if r.Name == "" || !strings.HasPrefix(r.Sitemap, "http") {
+			errs = append(errs, errors.New("recipes.sources: each needs a name and a sitemap URL"))
+		}
+	}
+	if len(c.Recipes.Sources) > 0 && c.Recipes.Every < time.Hour {
+		errs = append(errs, errors.New("recipes.every must be at least 1h"))
 	}
 	return errors.Join(errs...)
 }
