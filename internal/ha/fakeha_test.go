@@ -236,3 +236,46 @@ func TestTodoWithoutDescriptions(t *testing.T) {
 		t.Fatalf("items %+v", fake.items)
 	}
 }
+
+func TestShoppingItemOnSale(t *testing.T) {
+	fake, ts, ps, milk := setupHA(t)
+	n := &Notifier{REST: ts.REST, Store: ps.Store, Services: []string{"notify.mobile_app_phone"}, MinRating: deals.Excellent,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx := context.Background()
+	now := time.Now()
+	offer := func(id, heading, dealer string, price float64) store.Offer {
+		return store.Offer{ID: id, CatalogID: "c", DealerName: dealer, Heading: heading, Price: price,
+			RunFrom: now.Add(-time.Hour), RunTill: now.Add(72 * time.Hour), SearchHead: match.Normalize(heading)}
+	}
+	if _, err := ps.Store.UpsertOffers(ctx, []store.Offer{
+		offer("r1", "Jasmin ris 1 kg", "KIWI", 29.9),
+		offer("r2", "Riskrem", "REMA 1000", 24.9),
+		offer("r3", "Paprikaris", "SPAR", 19.9),
+		offer("m1", "Lettmelk", "KIWI", 19.9),
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []store.ShoppingItem{{Name: "Ris"}, {Name: "Melk", ProductID: milk.ID}} {
+		if _, err := ps.AddShopping(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := n.Shopping(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One push for the untracked item, once; riskrem and paprikaris are not
+	// rice, and tracked milk is left to the deal events and digest.
+	if len(fake.notes) != 1 || !strings.HasPrefix(fake.notes[0], "🛒 Ris is on sale\nJasmin ris 1 kg, 29,90 kr at KIWI") ||
+		strings.Contains(fake.notes[0], "other store") {
+		t.Fatalf("notes %q", fake.notes)
+	}
+	// A new offer for it later is announced too.
+	if _, err := ps.Store.UpsertOffers(ctx, []store.Offer{offer("r4", "Basmati RIS", "Extra", 39.9)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Shopping(ctx, now); err != nil || len(fake.notes) != 2 || !strings.Contains(fake.notes[1], "Extra") {
+		t.Fatalf("new offer: %v %q", err, fake.notes)
+	}
+}

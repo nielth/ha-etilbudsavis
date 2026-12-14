@@ -191,6 +191,9 @@ func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
 				a.Log.Error("deal notifications", "err", nErr)
 			}
 		}
+		if nErr := a.Notifier.Shopping(ctx, time.Now()); nErr != nil {
+			a.Log.Error("shopping list notifications", "err", nErr)
+		}
 	}
 	a.Changed()
 	return run, err

@@ -39,7 +39,8 @@ Workflow tips:
 - When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock). Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
 - add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
-- Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit.
+- Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit. Recipe websites listed in search_web_recipes are stored here: use these tools, not a web search.
+- Showing a recipe in a chat: a heading with the name, servings and time; the ingredients as a bulleted list, one per line with the amount first ("400 g kjøttdeig"); the steps as a numbered list; then the source link. Mark ingredients the user said they have or that are in stock, and ones that are on sale. (By voice, read ingredients first, then the steps a few at a time.)
 - Recipes: "I have X and Y, what can I make?" -> suggest_recipes with have=[X, Y] first; if no saved recipe fits, or the user wants something new, meal_ideas and invent a dish from what the household usually eats (never around food they do not buy just because it is on sale). Offer to save it with save_recipe. "What can I make?" without foods -> suggest_recipes (stock, deals, expiring).
 - Quantities: g, kg, ml, dl, l, stk, pk, ss, ts.`
 
@@ -258,13 +259,13 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "expiring_soon", "Stock with best-before within N days (or already expired).", true, h.expiringSoon)
 
 	add(s, "list_recipes", "All recipes (names, tags, servings, rating, last cooked).", true, h.listRecipes)
-	add(s, "get_recipe", "A recipe with ingredient stock status and cost now vs usual.", true, h.getRecipe)
+	add(s, "get_recipe", "A recipe with ingredient stock status and cost now vs usual. Show the ingredients as a list with amounts and the steps numbered.", true, h.getRecipe)
 	add(s, "save_recipe", "Create or replace a recipe. Ingredients link to products by name for stock and price tracking.", false, h.saveRecipe)
 	add(s, "delete_recipe", "Delete a recipe.", false, h.deleteRecipe)
 	add(s, "suggest_recipes", "What to cook from the saved recipes: ranks them by stock, food the user says they have (have), deals, expiring food, rating and variety. Respects allergies/dislikes.", true, h.suggestRecipes)
 	add(s, "meal_ideas", "Everything needed to invent a NEW dish the household would eat: usual ingredients (from their recipes, products and likes), dislikes/allergies/diets, what is in stock or expiring, and this week's offers on food they buy. Use it for ideas beyond the saved recipes; save one with save_recipe if the user wants to keep it.", true, h.mealIdeas)
 	add(s, "search_web_recipes", "Search recipes collected from recipe websites (not the user's own): by food they have and/or words. Leaves out recipes with disliked or allergy foods. Without arguments: which websites and how many recipes.", true, h.searchWebRecipes)
-	add(s, "get_web_recipe", "A recipe from a recipe website: ingredients, steps, time, servings, link. To keep it, save_recipe with its ingredients and source = its url.", true, h.getWebRecipe)
+	add(s, "get_web_recipe", "A recipe from a recipe website: ingredients, steps, time, servings, link. Show the ingredients as a list with amounts and the steps numbered. To keep it, save_recipe with its ingredients and source = its url.", true, h.getWebRecipe)
 	add(s, "cook_recipe", "Mark a recipe cooked: removes its ingredients from stock.", false, h.cookRecipe)
 
 	add(s, "get_shopping_list", "The shopping list (mirrored to Home Assistant), with best deal per item.", true, h.getShopping)

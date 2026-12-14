@@ -12,6 +12,7 @@ import (
 	"ha-etilbudsavis/internal/aicheck"
 	"ha-etilbudsavis/internal/deals"
 	"ha-etilbudsavis/internal/i18n"
+	"ha-etilbudsavis/internal/match"
 	"ha-etilbudsavis/internal/pantry"
 	"ha-etilbudsavis/internal/store"
 )
@@ -19,7 +20,8 @@ import (
 // Notifier announces deals and expiring food. Every notification is sent
 // once (remembered in the database).
 //
-// Pushes: one weekly digest of what is worth buying, and a daily "use soon".
+// Pushes: one weekly digest of what is worth buying, a daily "use soon",
+// and "on sale" for items on the shopping list that are not tracked.
 //
 // Events (always fired, for your own automations):
 //
@@ -253,4 +255,169 @@ func pickedOffer(ev deals.Evaluation, pk aicheck.Pick) (deals.Observation, bool)
 		}
 	}
 	return found, ok
+}
+
+// Shopping pushes when an item on the shopping list that is not tracked
+// (no product, or a pantry-only one) is on sale. A text search finds
+// candidates; Claude (Picker) keeps those that are the item ("ris", not
+// riskrem). Without Claude, every word of the item must be a word of the
+// offer (allowing plural endings). Each offer is announced once per item.
+func (n *Notifier) Shopping(ctx context.Context, now time.Time) error {
+	items, err := n.Store.ShoppingItems(ctx, false, now)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, it := range items {
+		if it.Done || strings.TrimSpace(it.Name) == "" {
+			continue
+		}
+		if it.ProductID != 0 {
+			p, err := n.Store.GetProduct(ctx, it.ProductID)
+			if err == nil && p.Watch {
+				continue // tracked: deal events and the weekly digest cover it
+			}
+		}
+		if err := n.shoppingItem(ctx, it, now); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", it.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (n *Notifier) shoppingItem(ctx context.Context, it store.ShoppingItem, now time.Time) error {
+	name := strings.TrimSpace(it.Name)
+	words := strings.Fields(match.Normalize(name))
+	if len(words) == 0 {
+		return nil
+	}
+	found, err := n.Store.SearchOffers(ctx, words, now, "", 40)
+	if err != nil {
+		return err
+	}
+	itemKey := strings.Join(words, " ")
+	// Candidates not judged before for this item.
+	var fresh []store.Offer
+	for _, o := range found {
+		if !wordStarts(o.Heading+" "+o.Description, words, n.Picker != nil) {
+			continue
+		}
+		if done, err := n.Store.WasNotified(ctx, "shopask:"+itemKey+":"+o.ID); err != nil {
+			return err
+		} else if !done {
+			fresh = append(fresh, o)
+		}
+		if len(fresh) == 15 {
+			break
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	picked := map[string]string{}
+	if n.Picker != nil {
+		if picked, err = n.Picker.PickForItem(ctx, name, fresh); err != nil {
+			return err // asked again next time
+		}
+	} else {
+		for _, o := range fresh {
+			picked[o.ID] = ""
+		}
+	}
+	for _, o := range fresh {
+		if _, err := n.Store.MarkNotified(ctx, "shopask:"+itemKey+":"+o.ID, now); err != nil {
+			return err
+		}
+	}
+	var hits []store.Offer
+	labels := map[string]string{}
+	for _, o := range fresh {
+		if l, ok := picked[o.ID]; ok {
+			hits = append(hits, o)
+			labels[o.ID] = l
+		}
+	}
+	if len(hits) == 0 {
+		return nil
+	}
+	// The cheapest per unit first (the search sorts by unit price).
+	best := hits[0]
+	label := labels[best.ID]
+	if label == "" {
+		label = best.Heading
+	}
+	msg := i18n.T("%s, %s kr at %s until %s.", label, deals.FormatKr(best.Price), best.DealerName, weekdayName(best.RunTill))
+	if p, ok := best.Analysis.Primary(); ok && p.Min > 0 {
+		msg = i18n.T("%s, %s kr (%s %s) at %s until %s.", label, deals.FormatKr(best.Price), deals.FormatKr(p.Min),
+			p.Base.Label(), best.DealerName, weekdayName(best.RunTill))
+	}
+	if others := stores(hits) - 1; others > 0 {
+		msg += " " + i18n.T("Also on sale at %d other store(s).", others)
+	}
+	title := "🛒 " + i18n.T("%s is on sale", name)
+	extra := map[string]any{"group": "etilbudsavis-shopping", "tag": "etilbudsavis-shopping-" + strings.ReplaceAll(itemKey, " ", "-")}
+	if best.Image != "" {
+		extra["image"] = best.Image
+	}
+	if best.PageImage != "" {
+		extra["url"], extra["clickAction"] = best.PageImage, best.PageImage
+	}
+	data := map[string]any{"item": name, "dealer": best.DealerName, "price": best.Price, "offer": label,
+		"valid_till": best.RunTill.UTC().Format(time.RFC3339), "stores": stores(hits)}
+	if err := n.REST.FireEvent(ctx, "etilbudsavis_shopping_sale", data); err != nil {
+		return err
+	}
+	if err := n.notifyAll(ctx, title, msg, extra); err != nil {
+		return err
+	}
+	n.Log.Info("shopping item on sale", "item", name, "dealer", best.DealerName, "offers", len(hits))
+	return nil
+}
+
+// wordStarts reports whether every word is in text. loose: it may start
+// a longer word ("ris" in "riskrem", for Claude to judge); otherwise only
+// the word itself or with a plural or definite ending ("søtpoteter").
+// Never inside a word: "ris" is not in "paprikaris" or "pris".
+func wordStarts(text string, words []string, loose bool) bool {
+	tw := strings.Fields(match.Normalize(text))
+	for _, w := range words {
+		ok := false
+		for _, t := range tw {
+			if !strings.HasPrefix(t, w) {
+				continue
+			}
+			switch strings.TrimPrefix(t, w) {
+			case "", "e", "r", "er", "en", "et", "ene", "a":
+				ok = true
+			default:
+				ok = loose
+			}
+			if ok {
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func stores(offers []store.Offer) int {
+	seen := map[string]bool{}
+	for _, o := range offers {
+		seen[strings.ToLower(o.DealerName)] = true
+	}
+	return len(seen)
+}
+
+// weekdayName names the last day of an offer ("fredag"). Offers run till
+// midnight, so the day before when run_till is exactly at 00:00.
+func weekdayName(t time.Time) string {
+	t = t.Local()
+	if t.Hour() == 0 && t.Minute() == 0 {
+		t = t.Add(-time.Minute)
+	}
+	return [...]string{i18n.T("Sunday"), i18n.T("Monday"), i18n.T("Tuesday"), i18n.T("Wednesday"),
+		i18n.T("Thursday"), i18n.T("Friday"), i18n.T("Saturday")}[t.Weekday()]
 }
