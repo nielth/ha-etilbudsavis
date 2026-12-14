@@ -111,3 +111,51 @@ func TestFormatKr(t *testing.T) {
 		}
 	}
 }
+
+func TestObserveUsesChecks(t *testing.T) {
+	p := product()
+	c := match.Compile(p.Rule)
+	offer := func(id, heading string, price float64, src unitprice.Source, perKg float64) store.Offer {
+		o := store.Offer{ID: id, DealerName: "KIWI", Heading: heading, Price: price, RunFrom: week(0), RunTill: week(1)}
+		if perKg > 0 {
+			o.Analysis.Prices = []unitprice.UnitPrice{{Base: unitprice.KG, Min: perKg, Max: perKg, Source: src}}
+		}
+		return o
+	}
+	cold := offer("a", "KYLLINGFILETPÅLEGG", 39.9, unitprice.Computed, 266)
+	guessed := offer("b", "KYLLINGFILET 1 KG", 129, unitprice.Computed, 258) // parser read 500 g
+	verified := offer("c", "KYLLINGFILET", 99, unitprice.Verified, 165)
+	noSize := offer("d", "KYLLINGFILET STOR PK", 189, "", 0)
+	offers := []store.Offer{cold, guessed, verified, noSize}
+
+	// Without verdicts: the word rule takes all that have a kg price.
+	if got := Observe(p, c, offers, nil); len(got) != 3 {
+		t.Fatalf("without checks: %d observations, want 3", len(got))
+	}
+
+	checks := map[string]store.OfferCheck{}
+	for _, ck := range []struct {
+		o     store.Offer
+		match bool
+		qty   float64
+	}{{cold, false, 0}, {guessed, true, 1}, {verified, true, 0.5}, {noSize, true, 1.5}} {
+		k := store.OfferCheckKey(p, ck.o)
+		checks[k] = store.OfferCheck{Key: k, Match: ck.match, Quantity: ck.qty}
+	}
+	got := map[string]unitprice.UnitPrice{}
+	for _, o := range Observe(p, c, offers, checks) {
+		got[o.OfferID] = o.Unit
+	}
+	if _, ok := got["a"]; ok {
+		t.Error("rejected offer kept")
+	}
+	if u := got["b"]; u.Min != 129 || u.Source != unitprice.Checked {
+		t.Errorf("guessed size: %+v, want 129 kr/kg from Claude", u)
+	}
+	if u := got["c"]; u.Min != 165 || u.Source != unitprice.Verified {
+		t.Errorf("verified price replaced: %+v", u)
+	}
+	if u := got["d"]; u.Min != 126 || u.Source != unitprice.Checked {
+		t.Errorf("missing size: %+v, want 126 kr/kg from Claude", u)
+	}
+}

@@ -35,4 +35,10 @@ homeassistant:
 notifications:
   min_rating: excellent
   expiry_days: 3
-  daily_at: "08:00"
+  daily_at: "08:00"       # use-soon push
+  weekly_day: monday      # weekly "worth buying" push
+  weekly_at: "10:00"
+
+# Claude checks word-matched offers (key from ANTHROPIC_API_KEY in .env).
+ai:
+  model: claude-haiku-5-5

@@ -28,13 +28,13 @@ var nb = map[string]string{
 	"No offer": "Ikke på tilbud",
 
 	// Notifications.
-	"%s: %s %s at %s":          "%s: %s %s hos %s",
-	"%s\n%s, %s kr. Until %s.": "%s\n%s, %s kr. Til og med %s.",
-	"Use soon":                 "Brukes snart",
-	"expired %d day(s) ago":    "gikk ut for %d dag(er) siden",
-	"expires today":            "går ut i dag",
-	"expires tomorrow":         "går ut i morgen",
-	"in %d days":               "om %d dager",
+	"%s %s %s at %s (%s)":   "%s %s %s hos %s (%s)",
+	"Buy this week (%d)":    "Ukens kjøp (%d)",
+	"Use soon":              "Brukes snart",
+	"expired %d day(s) ago": "gikk ut for %d dag(er) siden",
+	"expires today":         "går ut i dag",
+	"expires tomorrow":      "går ut i morgen",
+	"in %d days":            "om %d dager",
 
 	// Home Assistant entities.
 	"Grocery prices & pantry": "Matpriser og matlager",
@@ -78,6 +78,7 @@ var nb = map[string]string{
 	"verified": "bekreftet",
 	"stated":   "oppgitt",
 	"computed": "utregnet",
+	"checked":  "lest av Claude",
 
 	// Chart.
 	"Unit price history for %s, %s": "Enhetspris over tid for %s, %s",

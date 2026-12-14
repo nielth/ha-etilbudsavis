@@ -916,8 +916,7 @@ func (h *handlers) addShopping(ctx context.Context, in shopAddIn) (any, error) {
 			it.Unit = p.StockUnit
 		}
 		if ev, err := h.a.Deals.EvaluateProduct(ctx, p, time.Now()); err == nil && ev.Best != nil {
-			it.Note = strings.TrimSpace(it.Note + fmt.Sprintf(" Best: %s %s %s until %s (%s).", ev.Best.Dealer,
-				deals.FormatKr(ev.Best.Value()), ev.Label, ev.Best.RunTill.Local().Format("Mon 2 Jan"), ev.Rating))
+			it.Note = strings.TrimSpace(it.Note + " " + pantry.DealNote(ev))
 		}
 	}
 	saved, err := h.a.Pantry.AddShopping(ctx, it)

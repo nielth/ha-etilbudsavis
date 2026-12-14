@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"ha-etilbudsavis/internal/aicheck"
 	"ha-etilbudsavis/internal/config"
 	"ha-etilbudsavis/internal/deals"
 	"ha-etilbudsavis/internal/ha"
@@ -25,10 +26,11 @@ type App struct {
 	Syncer   *ingest.Syncer
 	Deals    *deals.Engine
 	Pantry   *pantry.Service
-	MQTT     *ha.Publisher // nil when MQTT is not configured
-	REST     *ha.REST      // nil when HA is not configured
-	Todo     *ha.TodoSync  // nil when HA is not configured
-	Notifier *ha.Notifier  // nil when HA is not configured
+	Checker  *aicheck.Checker // nil without an Anthropic API key
+	MQTT     *ha.Publisher    // nil when MQTT is not configured
+	REST     *ha.REST         // nil when HA is not configured
+	Todo     *ha.TodoSync     // nil when HA is not configured
+	Notifier *ha.Notifier     // nil when HA is not configured
 	Log      *slog.Logger
 
 	changed chan struct{}
@@ -57,6 +59,9 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		MinHistory:         cfg.Deals.MinHistory,
 	}}
 	a.Pantry = &pantry.Service{Store: st, Deals: a.Deals, OnChange: a.Changed}
+	if cfg.AI.APIKey != "" {
+		a.Checker = aicheck.New(st, cfg.AI.APIKey, cfg.AI.Model, log.With("part", "aicheck"))
+	}
 	if cfg.HA.URL != "" {
 		a.REST = ha.NewREST(cfg.HA.URL, cfg.HA.Token)
 		if cfg.HA.TodoEntity != "" {
@@ -64,7 +69,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 				CheckoffAddsStock: cfg.HA.CheckoffAddsStockOrDefault(), Log: log.With("part", "todo")}
 		}
 		a.Notifier = &ha.Notifier{REST: a.REST, Store: st, Services: cfg.HA.NotifyServices,
-			MinRating: deals.Rating(cfg.Notify.MinRating), PublicURL: cfg.HTTP.PublicURL, Log: log.With("part", "notify")}
+			MinRating: deals.Rating(cfg.Notify.MinRating), PublicURL: cfg.HTTP.PublicURL, Picker: a.Checker, Log: log.With("part", "notify")}
 	}
 	return a, nil
 }
@@ -169,6 +174,12 @@ func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
 	} else {
 		a.Log.Info("sync done", "catalogs", run.Catalogs, "new_offers", run.OffersNew, "seen", run.OffersSeen)
 	}
+	if a.Checker != nil {
+		// Without verdicts the word rules alone decide, as before.
+		if cErr := a.Checker.CheckAll(ctx, time.Now()); cErr != nil {
+			a.Log.Error("offer check", "err", cErr)
+		}
+	}
 	if a.Notifier != nil {
 		evs, evErr := a.Deals.EvaluateAll(ctx, time.Now())
 		if evErr == nil {
@@ -184,7 +195,7 @@ func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
 // Run blocks until ctx is cancelled.
 func (a *App) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop}
+	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop, a.weeklyLoop}
 	if a.Todo != nil {
 		loops = append(loops, a.todoLoop)
 	}
@@ -273,6 +284,54 @@ func (a *App) dailyLoop(ctx context.Context) {
 		case <-time.After(time.Until(next)):
 		}
 		a.daily(ctx)
+	}
+}
+
+// weeklyLoop sends the weekly digest at notifications.weekly_day/weekly_at.
+// Started later that week (after a restart), it sends it at once; the
+// digest itself is only sent once per week.
+func (a *App) weeklyLoop(ctx context.Context) {
+	if a.Notifier == nil {
+		return
+	}
+	at, _ := time.Parse("15:04", a.Cfg.Notify.WeeklyAt)
+	day := a.Cfg.Notify.Weekday()
+	slot := func(now time.Time) time.Time {
+		// This week's send time (weeks start on Monday, like ISO weeks).
+		offset := (int(day) + 6) % 7
+		monday := now.AddDate(0, 0, -((int(now.Weekday()) + 6) % 7))
+		d := monday.AddDate(0, 0, offset)
+		return time.Date(d.Year(), d.Month(), d.Day(), at.Hour(), at.Minute(), 0, 0, time.Local)
+	}
+	for {
+		now := time.Now()
+		next := slot(now)
+		if !now.Before(next) {
+			a.weekly(ctx)
+			next = slot(now.AddDate(0, 0, 7))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(next)):
+		}
+	}
+}
+
+func (a *App) weekly(ctx context.Context) {
+	now := time.Now()
+	st, err := a.State(ctx)
+	if err != nil {
+		a.Log.Error("weekly digest", "err", err)
+		return
+	}
+	prefs, err := a.Store.Preferences(ctx)
+	if err != nil {
+		a.Log.Error("weekly digest", "err", err)
+		return
+	}
+	if err := a.Notifier.Weekly(ctx, st.Evaluations, st.Stock, prefs, now); err != nil {
+		a.Log.Error("weekly digest", "err", err)
 	}
 }
 

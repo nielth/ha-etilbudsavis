@@ -51,6 +51,7 @@ services:
       - ETILBUDSAVIS_PUBLIC_URL=${ETILBUDSAVIS_PUBLIC_URL}
       - HA_TOKEN=${HA_TOKEN}
       - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ETILBUDSAVIS_LANGUAGE=${ETILBUDSAVIS_LANGUAGE:-nb}
     volumes:
       - ./deploy/ha-etilbudsavis.yaml:/config/ha-etilbudsavis.yaml:ro

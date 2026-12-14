@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"ha-etilbudsavis/internal/aicheck"
 	"ha-etilbudsavis/internal/deals"
 	"ha-etilbudsavis/internal/i18n"
 	"ha-etilbudsavis/internal/pantry"
@@ -17,9 +18,12 @@ import (
 // Notifier announces deals and expiring food. Every notification is sent
 // once (remembered in the database).
 //
+// Pushes: one weekly digest of what is worth buying, and a daily "use soon".
+//
 // Events (always fired, for your own automations):
 //
 //	etilbudsavis_deal       a watched product has a deal at or above min rating
+//	etilbudsavis_weekly     the weekly digest: picks, title and message
 //	etilbudsavis_expiring   daily: food expiring within N days
 //	etilbudsavis_low_stock  daily: products below their minimum
 type Notifier struct {
@@ -28,10 +32,77 @@ type Notifier struct {
 	Services  []string // notify.mobile_app_x ...
 	MinRating deals.Rating
 	PublicURL string
-	Log       *slog.Logger
+	// Picker lets Claude choose and write the weekly digest. nil: the
+	// rule-based digest (rating at or above MinRating).
+	Picker *aicheck.Checker
+	Log    *slog.Logger
 }
 
-// Deals notifies about new deals. Each (product, offer) pair once.
+// Weekly sends one digest per leaflet week (ISO week): what is worth
+// buying now. Claude writes it when a Picker is set; if that fails or is
+// off, the products rated MinRating or better are listed.
+func (n *Notifier) Weekly(ctx context.Context, evs []deals.Evaluation, stock map[int64]pantry.StockLevel,
+	prefs []store.Preference, now time.Time) error {
+	y, w := now.Local().ISOWeek()
+	key := fmt.Sprintf("weekly:%d-W%02d", y, w)
+	if done, err := n.Store.WasNotified(ctx, key); err != nil || done {
+		return err
+	}
+	d, source := Digest{}, "rules"
+	if n.Picker != nil {
+		ad, err := n.Picker.Weekly(ctx, evs, stock, prefs, now)
+		if err == nil {
+			d, source = Digest(ad), "claude"
+		} else {
+			n.Log.Warn("weekly digest from Claude failed, using rules", "err", err)
+		}
+	}
+	if source == "rules" {
+		d = n.ruleDigest(evs)
+	}
+	data := map[string]any{"title": d.Title, "message": d.Message, "picks": d.Picks, "source": source, "week": w}
+	if err := n.REST.FireEvent(ctx, "etilbudsavis_weekly", data); err != nil {
+		return err
+	}
+	if len(d.Picks) > 0 {
+		extra := map[string]any{"tag": "etilbudsavis-weekly", "group": "etilbudsavis-deals"}
+		if n.PublicURL != "" {
+			extra["url"], extra["clickAction"] = n.PublicURL, n.PublicURL
+		}
+		if err := n.notifyAll(ctx, d.Title, d.Message, extra); err != nil {
+			return err
+		}
+	}
+	_, err := n.Store.MarkNotified(ctx, key, now)
+	n.Log.Info("weekly digest", "picks", len(d.Picks), "source", source)
+	return err
+}
+
+// Digest is the weekly notification (same shape as aicheck.Digest).
+type Digest struct {
+	Title   string         `json:"title"`
+	Message string         `json:"message"`
+	Picks   []aicheck.Pick `json:"picks"`
+}
+
+func (n *Notifier) ruleDigest(evs []deals.Evaluation) Digest {
+	var d Digest
+	var lines []string
+	for _, ev := range evs {
+		b := ev.Best
+		if !ev.Product.Watch || b == nil || ev.Rating == deals.Unknown || ev.Rating.Rank() < n.MinRating.Rank() {
+			continue
+		}
+		d.Picks = append(d.Picks, aicheck.Pick{Product: ev.Product.Name, Dealer: b.Dealer, UnitPrice: b.Value(), Reason: ev.Advice})
+		lines = append(lines, i18n.T("%s %s %s at %s (%s)", ev.Product.Name, deals.FormatKr(b.Value()), ev.Label, b.Dealer, ev.Rating.Label()))
+	}
+	d.Title = i18n.T("Buy this week (%d)", len(d.Picks))
+	d.Message = strings.Join(lines, "\n")
+	return d
+}
+
+// Deals fires an event for each new deal (each product and offer once).
+// The push is the weekly digest.
 func (n *Notifier) Deals(ctx context.Context, evs []deals.Evaluation, now time.Time) error {
 	var errs []error
 	for _, ev := range evs {
@@ -63,22 +134,10 @@ func (n *Notifier) Deals(ctx context.Context, evs []deals.Evaluation, now time.T
 			errs = append(errs, err)
 			continue
 		}
-		title := i18n.T("%s: %s %s at %s", ev.Product.Name, deals.FormatKr(b.Value()), ev.Label, b.Dealer)
-		msg := i18n.T("%s\n%s, %s kr. Until %s.", ev.Advice, b.Heading, deals.FormatKr(b.Price), i18n.Day(b.RunTill))
-		extra := map[string]any{"group": "etilbudsavis-deals", "tag": "etilbudsavis-deal-" + ev.Product.Slug}
-		if b.Image != "" {
-			extra["image"] = b.Image
-		}
-		if url != "" {
-			extra["url"], extra["clickAction"] = url, url
-		}
-		if err := n.notifyAll(ctx, title, msg, extra); err != nil {
-			errs = append(errs, err)
-		}
 		if _, err := n.Store.MarkNotified(ctx, key, now); err != nil {
 			errs = append(errs, err)
 		}
-		n.Log.Info("deal notified", "product", ev.Product.Name, "rating", ev.Rating, "dealer", b.Dealer, "unit_price", b.Value())
+		n.Log.Info("deal event", "product", ev.Product.Name, "rating", ev.Rating, "dealer", b.Dealer, "unit_price", b.Value())
 	}
 	return errors.Join(errs...)
 }

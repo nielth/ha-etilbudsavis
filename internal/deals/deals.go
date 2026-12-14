@@ -114,12 +114,26 @@ type Evaluation struct {
 	Advice    string   `json:"advice"`
 }
 
-// Observe extracts matching observations from offers.
-func Observe(c *match.Compiled, offers []store.Offer) []Observation {
+// Observe extracts matching observations from offers. checks holds
+// Claude's verdicts by store.OfferCheckKey (nil when not used): an offer
+// it rejected is skipped, and the package size it read replaces a unit
+// price that the leaflet did not confirm.
+func Observe(p store.Product, c *match.Compiled, offers []store.Offer, checks map[string]store.OfferCheck) []Observation {
 	var out []Observation
 	seen := map[string]bool{}
 	for _, o := range offers {
-		up, ok := c.Match(match.Candidate{Heading: o.Heading, Description: o.Description, Dealer: o.DealerName, Prices: o.Analysis.Prices})
+		cand := match.Candidate{Heading: o.Heading, Description: o.Description, Dealer: o.DealerName, Prices: o.Analysis.Prices}
+		ck, checked := checks[store.OfferCheckKey(p, o)]
+		if checked {
+			if !ck.Match {
+				continue
+			}
+			if up, ok := o.Analysis.Get(c.Rule.Base); ck.Quantity > 0 && (!ok || up.Source != unitprice.Verified) {
+				v := round2(o.Price / ck.Quantity)
+				cand.Prices = []unitprice.UnitPrice{{Base: c.Rule.Base, Min: v, Max: v, Source: unitprice.Checked}}
+			}
+		}
+		up, ok := c.Match(cand)
 		if !ok {
 			continue
 		}
@@ -315,7 +329,13 @@ func (e *Engine) EvaluateProduct(ctx context.Context, p store.Product, now time.
 	if err != nil {
 		return Evaluation{}, err
 	}
-	return Evaluate(p, Observe(c, offers), now, e.Config), nil
+	var checks map[string]store.OfferCheck
+	if p.ID != 0 {
+		if checks, err = e.Store.OfferChecks(ctx, p.ID); err != nil {
+			return Evaluation{}, err
+		}
+	}
+	return Evaluate(p, Observe(p, c, offers, checks), now, e.Config), nil
 }
 
 // EvaluateAll evaluates every product.

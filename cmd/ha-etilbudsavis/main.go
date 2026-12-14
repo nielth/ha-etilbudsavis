@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -29,8 +30,10 @@ import (
 	"ha-etilbudsavis/internal/config"
 	"ha-etilbudsavis/internal/deals"
 	"ha-etilbudsavis/internal/ingest"
+	"ha-etilbudsavis/internal/match"
 	"ha-etilbudsavis/internal/mcpserver"
 	"ha-etilbudsavis/internal/seed"
+	"ha-etilbudsavis/internal/store"
 	"ha-etilbudsavis/internal/web"
 )
 
@@ -53,6 +56,7 @@ commands:
   import FILE  import products, recipes and preferences from YAML
   reanalyze    recompute unit prices for all stored offers
   deals        print the verdict for every product
+  check        let Claude check this week's matched offers, and print its verdicts
   health       exit 0 if the local server answers (for Docker)
   version
 `)
@@ -136,6 +140,14 @@ func run() error {
 		return err
 	case "deals":
 		return printDeals(ctx, a)
+	case "check":
+		if a.Checker == nil {
+			return errors.New("check needs an Anthropic API key (ai.api_key or ANTHROPIC_API_KEY)")
+		}
+		if err := a.Checker.CheckAll(ctx, time.Now()); err != nil {
+			return err
+		}
+		return printChecks(ctx, a)
 	}
 	usage()
 	return fmt.Errorf("unknown command %q", cmd)
@@ -187,6 +199,43 @@ func printDeals(ctx context.Context, a *app.App) error {
 			low = deals.FormatKr(l.Value()) + " (" + l.Dealer + ")"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\n", ev.Product.Name, ev.Rating, best, where, low, ev.Stats.Weeks)
+	}
+	return tw.Flush()
+}
+
+// printChecks lists Claude's verdicts on the offers running now.
+func printChecks(ctx context.Context, a *app.App) error {
+	products, err := a.Store.Products(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PRODUCT\tOFFER\tSTORE\tPRICE\tMATCH\tQUANTITY\tREASON")
+	for _, p := range products {
+		rule := match.Compile(p.Rule)
+		offers, err := a.Store.OffersWithHeadingKeywords(ctx, rule.Keywords(), now)
+		if err != nil {
+			return err
+		}
+		checks, err := a.Store.OfferChecks(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		for _, o := range offers {
+			if !rule.MatchText(o.Heading, o.Description, o.DealerName) || !now.Before(o.RunTill) {
+				continue
+			}
+			ck, ok := checks[store.OfferCheckKey(p, o)]
+			verdict, qty := "?", "-"
+			if ok {
+				verdict = map[bool]string{true: "yes", false: "NO"}[ck.Match]
+				if ck.Quantity > 0 {
+					qty = strconv.FormatFloat(ck.Quantity, 'f', -1, 64) + " " + string(p.Rule.Base)
+				}
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, o.Heading, o.DealerName, deals.FormatKr(o.Price), verdict, qty, ck.Reason)
+		}
 	}
 	return tw.Flush()
 }

@@ -25,6 +25,7 @@ type Config struct {
 	HA           HA            `yaml:"homeassistant"`
 	Notify       Notify        `yaml:"notifications"`
 	Deals        Deals         `yaml:"deals"`
+	AI           AI            `yaml:"ai"`
 }
 
 type Location struct {
@@ -72,6 +73,23 @@ type Notify struct {
 	ExpiryDays int `yaml:"expiry_days"`
 	// DailyAt is the local time for the daily expiry/low-stock check.
 	DailyAt string `yaml:"daily_at"`
+	// WeeklyDay and WeeklyAt: when the weekly "worth buying" digest goes
+	// out (local time), once the week's leaflets are in.
+	WeeklyDay string `yaml:"weekly_day"`
+	WeeklyAt  string `yaml:"weekly_at"`
+}
+
+var weekdays = map[string]time.Weekday{"monday": time.Monday, "tuesday": time.Tuesday, "wednesday": time.Wednesday,
+	"thursday": time.Thursday, "friday": time.Friday, "saturday": time.Saturday, "sunday": time.Sunday}
+
+// Weekday is WeeklyDay as a time.Weekday.
+func (n Notify) Weekday() time.Weekday { return weekdays[strings.ToLower(n.WeeklyDay)] }
+
+// AI: Claude checks that word-matched offers really are the product and
+// reads their package size. Off without an API key.
+type AI struct {
+	APIKey string `yaml:"api_key"`
+	Model  string `yaml:"model"`
 }
 
 type Deals struct {
@@ -93,7 +111,7 @@ func Default() Config {
 		HTTP:         HTTP{Addr: ":8080"},
 		MQTT:         MQTT{ClientID: "ha-etilbudsavis", DiscoveryPrefix: "homeassistant", BaseTopic: "etilbudsavis"},
 		HA:           HA{TodoEntity: "todo.handleliste", TodoPoll: time.Minute},
-		Notify:       Notify{MinRating: "excellent", ExpiryDays: 3, DailyAt: "08:00"},
+		Notify:       Notify{MinRating: "excellent", ExpiryDays: 3, DailyAt: "08:00", WeeklyDay: "monday", WeeklyAt: "10:00"},
 		Deals:        Deals{LookbackDays: 365, ExcellentTolerancePct: 3, AverageMarginPct: 10, MinHistory: 2},
 	}
 }
@@ -121,6 +139,9 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("ETILBUDSAVIS_HTTP_ADDR"); v != "" {
 		c.HTTP.Addr = v
 	}
+	if c.AI.APIKey == "" {
+		c.AI.APIKey = os.Getenv("ANTHROPIC_API_KEY")
+	}
 	if v := os.Getenv("ETILBUDSAVIS_LANGUAGE"); v != "" {
 		c.Language = v
 	}
@@ -143,6 +164,12 @@ func (c Config) Validate() error {
 	}
 	if _, err := time.Parse("15:04", c.Notify.DailyAt); err != nil {
 		errs = append(errs, fmt.Errorf("notifications.daily_at: %w", err))
+	}
+	if _, err := time.Parse("15:04", c.Notify.WeeklyAt); err != nil {
+		errs = append(errs, fmt.Errorf("notifications.weekly_at: %w", err))
+	}
+	if _, ok := weekdays[strings.ToLower(c.Notify.WeeklyDay)]; !ok {
+		errs = append(errs, fmt.Errorf("notifications.weekly_day must be a weekday in English (monday ...), not %q", c.Notify.WeeklyDay))
 	}
 	if c.HA.URL != "" && c.HA.Token == "" {
 		errs = append(errs, errors.New("homeassistant.token is required when homeassistant.url is set"))

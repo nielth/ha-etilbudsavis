@@ -51,7 +51,7 @@ func (f *fakeHA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/events/"):
 		f.events = append(f.events, strings.TrimPrefix(r.URL.Path, "/api/events/"))
 	case strings.HasPrefix(r.URL.Path, "/api/services/notify/"):
-		f.notes = append(f.notes, d["title"].(string))
+		f.notes = append(f.notes, d["title"].(string)+"\n"+d["message"].(string))
 	case r.URL.Path == "/api/services/todo/get_items":
 		json.NewEncoder(w).Encode(map[string]any{"changed_states": []any{},
 			"service_response": map[string]any{"todo.handleliste": map[string]any{"items": f.items}}})
@@ -195,7 +195,20 @@ func TestDealNotifiedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(fake.events) != 1 || fake.events[0] != "etilbudsavis_deal" || len(fake.notes) != 1 || !strings.Contains(fake.notes[0], "19,90 kr/l at KIWI") {
+	// A deal is an event (once), not a push.
+	if len(fake.events) != 1 || fake.events[0] != "etilbudsavis_deal" || len(fake.notes) != 0 {
+		t.Fatalf("events %v notes %v", fake.events, fake.notes)
+	}
+
+	// The weekly digest pushes it, once per week. Without Claude the rule
+	// digest lists products rated min_rating or better.
+	for range 2 {
+		if err := n.Weekly(context.Background(), []deals.Evaluation{ev}, nil, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(fake.events) != 2 || fake.events[1] != "etilbudsavis_weekly" || len(fake.notes) != 1 ||
+		!strings.Contains(fake.notes[0], "19,90 kr/l at KIWI") || !strings.Contains(fake.notes[0], "Buy this week (1)") {
 		t.Fatalf("events %v notes %v", fake.events, fake.notes)
 	}
 }

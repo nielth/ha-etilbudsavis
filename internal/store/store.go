@@ -203,6 +203,19 @@ CREATE TABLE sync_runs (
 	error       TEXT NOT NULL DEFAULT ''
 );
 `,
+	// 2: Claude's verdicts on offers the word rules matched
+	`
+CREATE TABLE offer_checks (
+	product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+	offer_key  TEXT NOT NULL,
+	match      INTEGER NOT NULL,
+	quantity   REAL NOT NULL DEFAULT 0,
+	reason     TEXT NOT NULL DEFAULT '',
+	model      TEXT NOT NULL,
+	checked_at INTEGER NOT NULL,
+	PRIMARY KEY (product_id, offer_key)
+);
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

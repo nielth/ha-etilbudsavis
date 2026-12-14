@@ -48,10 +48,18 @@ homeassistant:
 notifications:
   min_rating: excellent    # or good
   expiry_days: 3
-  daily_at: "08:00"
+  daily_at: "08:00"       # use-soon push
+  weekly_day: monday      # weekly "worth buying" push
+  weekly_at: "10:00"
 
 deals:
   lookback_days: 365
   excellent_tolerance_pct: 3   # within 3% of the lowest seen counts as "lowest"
   average_margin_pct: 10
   min_history: 2               # sale weeks needed before judging
+
+# Optional: Claude checks that word-matched offers really are the product
+# and reads package sizes the parser could not confirm. Off without a key.
+ai:
+  api_key: "${ANTHROPIC_API_KEY}"
+  model: claude-haiku-5-5

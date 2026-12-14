@@ -607,7 +607,7 @@ func (s *Service) Generate(ctx context.Context, opt GenerateOptions) ([]store.Sh
 	add := func(it store.ShoppingItem) error {
 		if it.ProductID != 0 {
 			if ev, ok := evals[it.ProductID]; ok && ev.Best != nil {
-				it.Note = strings.TrimSpace(it.Note + " " + dealNote(ev))
+				it.Note = strings.TrimSpace(it.Note + " " + DealNote(ev))
 			}
 		}
 		saved, err := s.AddShopping(ctx, it)
@@ -675,7 +675,8 @@ func (s *Service) Generate(ctx context.Context, opt GenerateOptions) ([]store.Sh
 	return added, nil
 }
 
-func dealNote(ev deals.Evaluation) string {
+// DealNote describes the best offer for a shopping list note.
+func DealNote(ev deals.Evaluation) string {
 	b := ev.Best
 	note := i18n.T("Best: %s %s %s (%s kr", b.Dealer, deals.FormatKr(b.Value()), ev.Label, deals.FormatKr(b.Price))
 	if b.Multibuy != "" {

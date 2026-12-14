@@ -65,6 +65,7 @@ const (
 	Stated   Source = "stated"   // printed by the store, not verified
 	Computed Source = "computed" // derived from quantity only
 	Verified Source = "verified" // stated and computed agree
+	Checked  Source = "checked"  // package size read by Claude
 )
 
 // Input is the subset of an offer the engine needs.

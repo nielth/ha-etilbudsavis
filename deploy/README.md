@@ -22,6 +22,7 @@ Copy `.env.example` to `.env` (or put the same variables in the Komodo stack's e
 | `HA_TOKEN` | HA: profile > Security > Long-lived access tokens > Create token |
 | `MQTT_PASSWORD` | any password; Etilbudsavis uses it |
 | `MQTT_HA_PASSWORD` | any password; you type it into HA's MQTT integration |
+| `ANTHROPIC_API_KEY` | optional; Claude Haiku checks matched offers (see the main README) |
 
 The MQTT users (`ha-etilbudsavis`, `homeassistant`) are created from these each time the broker starts.
 

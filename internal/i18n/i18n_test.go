@@ -69,7 +69,7 @@ func TestCatalogComplete(t *testing.T) {
 		t.Fatalf("found only %d messages; is the scanner broken?", len(used))
 	}
 	// Unit price sources are translated through a variable.
-	for _, k := range []string{"verified", "stated", "computed"} {
+	for _, k := range []string{"verified", "stated", "computed", "checked"} {
 		used[k] = "unitprice"
 	}
 	for lang, cat := range catalogs {

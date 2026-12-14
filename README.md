@@ -68,7 +68,9 @@ See [`config/ha-etilbudsavis.example.yaml`](config/ha-etilbudsavis.example.yaml)
 | `mqtt.url` | Your broker (e.g. the Mosquitto add-on). Empty disables MQTT. |
 | `homeassistant.url/token` | For the to-do list, events and notifications. |
 | `homeassistant.todo_entity` | The HA to-do list to mirror (create one with *Local To-do*). |
-| `notifications.min_rating` | `excellent` (default) or `good`. |
+| `notifications.min_rating` | `excellent` (default) or `good`: which deals fire `etilbudsavis_deal`, and what the weekly digest lists without Claude. |
+| `notifications.weekly_day/weekly_at` | When the weekly "worth buying" push goes out. Default `monday` `10:00`. |
+| `ai.api_key` / `ai.model` | Optional Claude check of matched offers (see below). Also `ANTHROPIC_API_KEY`. Default model `claude-haiku-5-5`. |
 
 `${VAR}` in the file is read from the environment.
 
@@ -104,10 +106,13 @@ event names and event data keys are the same in every language, so automations k
 | Event | When | Data |
 |---|---|---|
 | `etilbudsavis_deal` | A watched product has a deal at or above `min_rating` (once per offer) | `product`, `rating`, `unit_price`, `unit`, `price`, `dealer`, `heading`, `valid_till`, `advice`, `lowest_price`, `image`, `url` |
+| `etilbudsavis_weekly` | Weekly at `weekly_day`/`weekly_at` | `title`, `message`, `picks` (`product`, `dealer`, `unit_price`, `buy`, `reason`), `source` (`claude` or `rules`), `week` |
 | `etilbudsavis_expiring` | Daily at `daily_at`, if anything expires within `expiry_days` | `items` |
 | `etilbudsavis_low_stock` | Daily, if anything is below its minimum | `items` |
 
-If `notify_services` is set, deal and expiry notifications are also pushed directly (with image and link).
+If `notify_services` is set, two things are pushed to the phones: the **weekly digest** and the daily **use soon** list. Single deals are events only.
+
+**Weekly digest.** Once per leaflet week, at `weekly_day`/`weekly_at`. With an Anthropic API key, Claude gets every watched product's offers this week, price history, rating, stock (and target stock, shelf life, storage) and your preferences, picks what is worth buying now and how much, and writes the message. The prices and history come from the code; Claude only judges. Every pick must name a real product and offer, and every number in the message must appear in the data, or the rule digest is sent instead: products rated `min_rating` or better.
 
 ### Automation examples
 
@@ -299,6 +304,15 @@ Comparisons use the cheapest variant's unit price (the lower end of "fra"/varian
 
 [`examples/household.yaml`](examples/household.yaml) has 18 staples with rules tuned against real leaflets.
 
+### Claude check (optional)
+
+With an Anthropic API key, Claude Haiku looks at each offer the word rule matched, once per product and offer text, after every sync:
+
+- **Is it really the product?** `KYLLINGFILETPÅLEGG` is cold cuts, not raw fillet. Rejected offers are left out of prices, history and ratings. The product's `notes` are passed along, so "bare storfe" or "ikke økologisk" steer it.
+- **How much does the price buy?** When the leaflet did not confirm the unit price (source `computed` or none), Claude's reading of the package (`6-pk`, `4 x 1,5 l`, `3 for 2`) gives the unit price, marked `checked`. Prices the leaflet confirms (`verified`) are never replaced.
+
+Only offers from the last three weeks are sent, and each text only once, so it is a few dozen small requests a week. Verdicts are stored in the `offer_checks` table. Without a key, or if a request fails, the word rules decide as before. `ha-etilbudsavis check` runs it now and prints the verdicts.
+
 ## CLI
 
 ```
@@ -308,6 +322,7 @@ ha-etilbudsavis sync           fetch leaflets once
 ha-etilbudsavis import FILE    import products / recipes / preferences (upsert by name)
 ha-etilbudsavis reanalyze      recompute unit prices of stored offers (after parser updates)
 ha-etilbudsavis deals          print the verdict per product
+ha-etilbudsavis check          let Claude check this week's matched offers and print its verdicts
 ha-etilbudsavis health         container health check
 ```
 
