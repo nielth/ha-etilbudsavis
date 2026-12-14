@@ -109,7 +109,7 @@ func (s *Syncer) syncCatalog(ctx context.Context, c tjek.Catalog, run *store.Syn
 	// Refetch when new, changed, incomplete, or once a day while running
 	// (stores occasionally fix prices in a published leaflet).
 	if known && existing.OfferCount == c.OfferCount && existing.Publish.Equal(c.Publish.Time) &&
-		existing.OffersSeen >= c.OfferCount && now.Sub(existing.FetchedAt) < 24*time.Hour {
+		existing.OffersSeen >= c.OfferCount && existing.HasPages && now.Sub(existing.FetchedAt) < 24*time.Hour {
 		return nil
 	}
 	if err := s.Store.UpsertDealer(ctx, store.Dealer{ID: c.Dealer.ID, Name: c.Dealer.Name, Color: c.Dealer.Color,
@@ -120,9 +120,21 @@ func (s *Syncer) syncCatalog(ctx context.Context, c tjek.Catalog, run *store.Syn
 	if err != nil {
 		return err
 	}
+	// Page images let a tap on an offer show the whole leaflet page. Not
+	// fatal: the offers are stored without them and fetched again later.
+	pages, err := s.Client.CatalogPages(ctx, c.ID)
+	if err != nil {
+		s.Log.Warn("catalog pages", "catalog", c.ID, "err", err)
+	}
 	conv := make([]store.Offer, 0, len(offers))
 	for _, o := range offers {
 		so := Convert(o)
+		if p := so.CatalogPage; p >= 1 && p <= len(pages) {
+			so.PageImage = pages[p-1].Zoom
+			if so.PageImage == "" {
+				so.PageImage = pages[p-1].View
+			}
+		}
 		if so.DealerName == "" {
 			so.DealerName = c.Dealer.Name
 		}
@@ -141,6 +153,7 @@ func (s *Syncer) syncCatalog(ctx context.Context, c tjek.Catalog, run *store.Syn
 	return s.Store.UpsertCatalog(ctx, store.Catalog{
 		ID: c.ID, DealerID: c.Dealer.ID, Label: c.Label, RunFrom: c.RunFrom.Time, RunTill: c.RunTill.Time,
 		Publish: c.Publish.Time, OfferCount: c.OfferCount, PageCount: c.PageCount, FetchedAt: now, OffersSeen: len(conv),
+		HasPages: len(pages) > 0,
 	})
 }
 

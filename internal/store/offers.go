@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,34 +32,38 @@ type Catalog struct {
 	PageCount  int       `json:"page_count"`
 	FetchedAt  time.Time `json:"fetched_at"`
 	OffersSeen int       `json:"offers_seen"`
+	// HasPages: the offers' page images were stored.
+	HasPages bool `json:"has_pages"`
 }
 
 // Offer is one leaflet offer with its unit price analysis.
 type Offer struct {
-	ID          string             `json:"id"`
-	CatalogID   string             `json:"catalog_id"`
-	DealerID    string             `json:"dealer_id"`
-	DealerName  string             `json:"dealer"`
-	Heading     string             `json:"heading"`
-	Description string             `json:"description,omitempty"`
-	Price       float64            `json:"price"`
-	PrePrice    float64            `json:"pre_price,omitempty"`
-	Currency    string             `json:"currency"`
-	UnitSymbol  string             `json:"unit_symbol,omitempty"`
-	SIUnit      string             `json:"si_unit,omitempty"`
-	SIFactor    float64            `json:"si_factor,omitempty"`
-	SizeFrom    float64            `json:"size_from,omitempty"`
-	SizeTo      float64            `json:"size_to,omitempty"`
-	PiecesFrom  float64            `json:"pieces_from,omitempty"`
-	PiecesTo    float64            `json:"pieces_to,omitempty"`
-	RunFrom     time.Time          `json:"run_from"`
-	RunTill     time.Time          `json:"run_till"`
-	Image       string             `json:"image,omitempty"`
-	Webshop     string             `json:"webshop,omitempty"`
-	CatalogPage int                `json:"catalog_page,omitempty"`
-	Analysis    unitprice.Analysis `json:"unit_prices"`
-	FirstSeen   time.Time          `json:"first_seen"`
-	LastSeen    time.Time          `json:"last_seen"`
+	ID          string    `json:"id"`
+	CatalogID   string    `json:"catalog_id"`
+	DealerID    string    `json:"dealer_id"`
+	DealerName  string    `json:"dealer"`
+	Heading     string    `json:"heading"`
+	Description string    `json:"description,omitempty"`
+	Price       float64   `json:"price"`
+	PrePrice    float64   `json:"pre_price,omitempty"`
+	Currency    string    `json:"currency"`
+	UnitSymbol  string    `json:"unit_symbol,omitempty"`
+	SIUnit      string    `json:"si_unit,omitempty"`
+	SIFactor    float64   `json:"si_factor,omitempty"`
+	SizeFrom    float64   `json:"size_from,omitempty"`
+	SizeTo      float64   `json:"size_to,omitempty"`
+	PiecesFrom  float64   `json:"pieces_from,omitempty"`
+	PiecesTo    float64   `json:"pieces_to,omitempty"`
+	RunFrom     time.Time `json:"run_from"`
+	RunTill     time.Time `json:"run_till"`
+	Image       string    `json:"image,omitempty"`
+	Webshop     string    `json:"webshop,omitempty"`
+	CatalogPage int       `json:"catalog_page,omitempty"`
+	// PageImage is the whole leaflet page the offer is printed on.
+	PageImage string             `json:"page_image,omitempty"`
+	Analysis  unitprice.Analysis `json:"unit_prices"`
+	FirstSeen time.Time          `json:"first_seen"`
+	LastSeen  time.Time          `json:"last_seen"`
 	// Normalised text, filled by the caller (ingest) for searching.
 	SearchHead string `json:"-"`
 	SearchDesc string `json:"-"`
@@ -105,8 +111,8 @@ func (s *Store) Dealers(ctx context.Context) ([]Dealer, error) {
 func (s *Store) GetCatalog(ctx context.Context, id string) (Catalog, error) {
 	var c Catalog
 	var rf, rt, pub, fetched int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, dealer_id, label, run_from, run_till, publish, offer_count, page_count, fetched_at, offers_seen
-		FROM catalogs WHERE id=?`, id).Scan(&c.ID, &c.DealerID, &c.Label, &rf, &rt, &pub, &c.OfferCount, &c.PageCount, &fetched, &c.OffersSeen)
+	err := s.db.QueryRowContext(ctx, `SELECT id, dealer_id, label, run_from, run_till, publish, offer_count, page_count, fetched_at, offers_seen, has_pages
+		FROM catalogs WHERE id=?`, id).Scan(&c.ID, &c.DealerID, &c.Label, &rf, &rt, &pub, &c.OfferCount, &c.PageCount, &fetched, &c.OffersSeen, &c.HasPages)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -115,12 +121,12 @@ func (s *Store) GetCatalog(ctx context.Context, id string) (Catalog, error) {
 }
 
 func (s *Store) UpsertCatalog(ctx context.Context, c Catalog) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO catalogs(id, dealer_id, label, run_from, run_till, publish, offer_count, page_count, fetched_at, offers_seen)
-		VALUES(?,?,?,?,?,?,?,?,?,?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO catalogs(id, dealer_id, label, run_from, run_till, publish, offer_count, page_count, fetched_at, offers_seen, has_pages)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET dealer_id=excluded.dealer_id, label=excluded.label, run_from=excluded.run_from,
 		run_till=excluded.run_till, publish=excluded.publish, offer_count=excluded.offer_count, page_count=excluded.page_count,
-		fetched_at=excluded.fetched_at, offers_seen=excluded.offers_seen`,
-		c.ID, c.DealerID, c.Label, unix(c.RunFrom), unix(c.RunTill), unix(c.Publish), c.OfferCount, c.PageCount, unix(c.FetchedAt), c.OffersSeen)
+		fetched_at=excluded.fetched_at, offers_seen=excluded.offers_seen, has_pages=excluded.has_pages`,
+		c.ID, c.DealerID, c.Label, unix(c.RunFrom), unix(c.RunTill), unix(c.Publish), c.OfferCount, c.PageCount, unix(c.FetchedAt), c.OffersSeen, c.HasPages)
 	return err
 }
 
@@ -130,15 +136,16 @@ func (s *Store) UpsertOffers(ctx context.Context, offers []Offer, now time.Time)
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO offers(id, catalog_id, dealer_id, dealer_name, heading, description, price, pre_price, currency,
 			unit_symbol, si_unit, si_factor, size_from, size_to, pieces_from, pieces_to, run_from, run_till, image, webshop, catalog_page,
-			base, unit_min, unit_max, analysis_json, search_head, search_desc, first_seen, last_seen)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			base, unit_min, unit_max, analysis_json, search_head, search_desc, first_seen, last_seen, page_image)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET catalog_id=excluded.catalog_id, dealer_name=excluded.dealer_name, heading=excluded.heading,
 			description=excluded.description, price=excluded.price, pre_price=excluded.pre_price, unit_symbol=excluded.unit_symbol,
 			si_unit=excluded.si_unit, si_factor=excluded.si_factor, size_from=excluded.size_from, size_to=excluded.size_to,
 			pieces_from=excluded.pieces_from, pieces_to=excluded.pieces_to, run_from=excluded.run_from, run_till=excluded.run_till,
 			image=excluded.image, webshop=excluded.webshop, catalog_page=excluded.catalog_page, base=excluded.base,
 			unit_min=excluded.unit_min, unit_max=excluded.unit_max, analysis_json=excluded.analysis_json,
-			search_head=excluded.search_head, search_desc=excluded.search_desc, last_seen=excluded.last_seen`)
+			search_head=excluded.search_head, search_desc=excluded.search_desc, last_seen=excluded.last_seen,
+			page_image=CASE WHEN excluded.page_image != '' THEN excluded.page_image ELSE offers.page_image END`)
 		if err != nil {
 			return err
 		}
@@ -162,7 +169,7 @@ func (s *Store) UpsertOffers(ctx context.Context, offers []Offer, now time.Time)
 			}
 			if _, err := stmt.ExecContext(ctx, o.ID, o.CatalogID, o.DealerID, o.DealerName, o.Heading, o.Description, o.Price, o.PrePrice, o.Currency,
 				o.UnitSymbol, o.SIUnit, o.SIFactor, o.SizeFrom, o.SizeTo, o.PiecesFrom, o.PiecesTo, unix(o.RunFrom), unix(o.RunTill),
-				o.Image, o.Webshop, o.CatalogPage, base, umin, umax, mustJSON(o.Analysis), o.SearchHead, o.SearchDesc, now.Unix(), now.Unix()); err != nil {
+				o.Image, o.Webshop, o.CatalogPage, base, umin, umax, mustJSON(o.Analysis), o.SearchHead, o.SearchDesc, now.Unix(), now.Unix(), o.PageImage); err != nil {
 				return err
 			}
 		}
@@ -172,7 +179,7 @@ func (s *Store) UpsertOffers(ctx context.Context, offers []Offer, now time.Time)
 }
 
 const offerCols = `id, catalog_id, dealer_id, dealer_name, heading, description, price, pre_price, currency, unit_symbol, si_unit, si_factor,
-	size_from, size_to, pieces_from, pieces_to, run_from, run_till, image, webshop, catalog_page, analysis_json, search_head, search_desc, first_seen, last_seen`
+	size_from, size_to, pieces_from, pieces_to, run_from, run_till, image, webshop, catalog_page, analysis_json, search_head, search_desc, first_seen, last_seen, page_image`
 
 func scanOffers(rows *sql.Rows) ([]Offer, error) {
 	defer rows.Close()
@@ -183,7 +190,7 @@ func scanOffers(rows *sql.Rows) ([]Offer, error) {
 		var aj string
 		if err := rows.Scan(&o.ID, &o.CatalogID, &o.DealerID, &o.DealerName, &o.Heading, &o.Description, &o.Price, &o.PrePrice, &o.Currency,
 			&o.UnitSymbol, &o.SIUnit, &o.SIFactor, &o.SizeFrom, &o.SizeTo, &o.PiecesFrom, &o.PiecesTo, &rf, &rt, &o.Image, &o.Webshop,
-			&o.CatalogPage, &aj, &o.SearchHead, &o.SearchDesc, &fs, &ls); err != nil {
+			&o.CatalogPage, &aj, &o.SearchHead, &o.SearchDesc, &fs, &ls, &o.PageImage); err != nil {
 			return nil, err
 		}
 		o.RunFrom, o.RunTill, o.FirstSeen, o.LastSeen = fromUnix(rf), fromUnix(rt), fromUnix(fs), fromUnix(ls)
@@ -312,4 +319,18 @@ func (s *Store) OfferStats(ctx context.Context, now time.Time) (OfferStats, erro
 
 func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// LeafletURL opens the offer's leaflet on etilbudsavis.no
+// ("https://etilbudsavis.no/REMA-1000/?publication=ID&page=3").
+func (o Offer) LeafletURL() string {
+	if o.CatalogID == "" || o.DealerName == "" {
+		return ""
+	}
+	u := "https://etilbudsavis.no/" + url.PathEscape(strings.ReplaceAll(strings.TrimSpace(o.DealerName), " ", "-")) +
+		"/?publication=" + url.QueryEscape(o.CatalogID)
+	if o.CatalogPage > 0 {
+		u += "&page=" + strconv.Itoa(o.CatalogPage)
+	}
+	return u
 }

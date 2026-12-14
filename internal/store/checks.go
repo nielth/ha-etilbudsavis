@@ -16,8 +16,10 @@ type OfferCheck struct {
 	Match bool   `json:"match"`
 	// Quantity in the product's base unit (kg, l, stk ...) for the offer
 	// price. 0 when it could not be told.
-	Quantity  float64   `json:"quantity,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
+	Quantity float64 `json:"quantity,omitempty"`
+	Reason   string  `json:"reason,omitempty"`
+	// Label names the offer with brand and size ("Unik tørkeruller 8 ruller").
+	Label     string    `json:"label,omitempty"`
 	Model     string    `json:"model"`
 	CheckedAt time.Time `json:"checked_at"`
 }
@@ -36,7 +38,7 @@ func OfferCheckKey(p Product, o Offer) string {
 // OfferChecks returns the verdicts for a product by key.
 func (s *Store) OfferChecks(ctx context.Context, productID int64) (map[string]OfferCheck, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT offer_key, match, quantity, reason, model, checked_at FROM offer_checks WHERE product_id = ?`, productID)
+		`SELECT offer_key, match, quantity, reason, label, model, checked_at FROM offer_checks WHERE product_id = ?`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +47,7 @@ func (s *Store) OfferChecks(ctx context.Context, productID int64) (map[string]Of
 	for rows.Next() {
 		var c OfferCheck
 		var at int64
-		if err := rows.Scan(&c.Key, &c.Match, &c.Quantity, &c.Reason, &c.Model, &at); err != nil {
+		if err := rows.Scan(&c.Key, &c.Match, &c.Quantity, &c.Reason, &c.Label, &c.Model, &at); err != nil {
 			return nil, err
 		}
 		c.CheckedAt = time.Unix(at, 0)
@@ -63,9 +65,9 @@ func (s *Store) SaveOfferChecks(ctx context.Context, productID int64, checks []O
 	defer tx.Rollback()
 	for _, c := range checks {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT OR REPLACE INTO offer_checks (product_id, offer_key, match, quantity, reason, model, checked_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			productID, c.Key, c.Match, c.Quantity, c.Reason, c.Model, unix(c.CheckedAt)); err != nil {
+			`INSERT OR REPLACE INTO offer_checks (product_id, offer_key, match, quantity, reason, label, model, checked_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			productID, c.Key, c.Match, c.Quantity, c.Reason, c.Label, c.Model, unix(c.CheckedAt)); err != nil {
 			return err
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -64,14 +65,38 @@ func (n *Notifier) Weekly(ctx context.Context, evs []deals.Evaluation, stock map
 	if err := n.REST.FireEvent(ctx, "etilbudsavis_weekly", data); err != nil {
 		return err
 	}
-	if len(d.Picks) > 0 {
-		extra := map[string]any{"tag": "etilbudsavis-weekly", "group": "etilbudsavis-deals"}
-		if n.PublicURL != "" {
-			extra["url"], extra["clickAction"] = n.PublicURL, n.PublicURL
+	// One push per pick, so each shows without opening the group. Sent
+	// best last: phones list the newest on top.
+	byName := map[string]deals.Evaluation{}
+	for _, ev := range evs {
+		byName[strings.ToLower(ev.Product.Name)] = ev
+	}
+	var errs []error
+	for i := len(d.Picks) - 1; i >= 0; i-- {
+		pk := d.Picks[i]
+		ev := byName[strings.ToLower(pk.Product)]
+		title := strings.TrimSpace(pk.Emoji + " " + i18n.T("%s: %s %s at %s", pk.Product, deals.FormatKr(pk.UnitPrice), ev.Label, pk.Dealer))
+		msg := strings.TrimSpace(pk.Buy + " " + pk.Reason)
+		extra := map[string]any{"group": "etilbudsavis-weekly", "tag": "etilbudsavis-weekly-" + ev.Product.Slug}
+		if url := n.productURL(ev.Product.ID); url != "" {
+			extra["url"], extra["clickAction"] = url, url
 		}
-		if err := n.notifyAll(ctx, d.Title, d.Message, extra); err != nil {
-			return err
+		// The picture is the offer cut out of the leaflet; a tap opens
+		// the whole page it is on.
+		if o, ok := pickedOffer(ev, pk); ok {
+			if o.Image != "" {
+				extra["image"] = o.Image
+			}
+			if o.PageImage != "" {
+				extra["url"], extra["clickAction"] = o.PageImage, o.PageImage
+			}
 		}
+		if err := n.notifyAll(ctx, title, msg, extra); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 	_, err := n.Store.MarkNotified(ctx, key, now)
 	n.Log.Info("weekly digest", "picks", len(d.Picks), "source", source)
@@ -212,4 +237,20 @@ func daysText(d int) string {
 		return i18n.T("expires tomorrow")
 	}
 	return i18n.T("in %d days", d)
+}
+
+// pickedOffer finds the offer a weekly pick is about: same store, and the
+// same unit price when the store has several.
+func pickedOffer(ev deals.Evaluation, pk aicheck.Pick) (deals.Observation, bool) {
+	var found deals.Observation
+	ok := false
+	for _, o := range ev.Current {
+		if !strings.EqualFold(o.Dealer, pk.Dealer) {
+			continue
+		}
+		if !ok || math.Abs(o.Value()-pk.UnitPrice) < math.Abs(found.Value()-pk.UnitPrice) {
+			found, ok = o, true
+		}
+	}
+	return found, ok
 }

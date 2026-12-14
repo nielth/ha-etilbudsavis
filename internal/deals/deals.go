@@ -67,6 +67,7 @@ type Observation struct {
 	OfferID     string               `json:"offer_id"`
 	Dealer      string               `json:"dealer"`
 	Heading     string               `json:"heading"`
+	Label       string               `json:"label,omitempty"` // brand and size, from the Claude check
 	Description string               `json:"description,omitempty"`
 	Price       float64              `json:"price"`
 	PrePrice    float64              `json:"pre_price,omitempty"`
@@ -77,6 +78,8 @@ type Observation struct {
 	MemberOnly  bool                 `json:"member_only,omitempty"`
 	Multibuy    string               `json:"multibuy,omitempty"`
 	Image       string               `json:"image,omitempty"`
+	PageImage   string               `json:"page_image,omitempty"`  // the whole leaflet page
+	Leaflet     string               `json:"leaflet_url,omitempty"` // the leaflet on etilbudsavis.no
 }
 
 // Value is the unit price used for comparisons: the lower bound, which
@@ -144,9 +147,10 @@ func Observe(p store.Product, c *match.Compiled, offers []store.Offer, checks ma
 		}
 		seen[key] = true
 		obs := Observation{
-			OfferID: o.ID, Dealer: o.DealerName, Heading: o.Heading, Description: o.Description, Price: o.Price,
+			OfferID: o.ID, Dealer: o.DealerName, Heading: o.Heading, Label: ck.Label, Description: o.Description, Price: o.Price,
 			PrePrice: o.PrePrice, Unit: up, RunFrom: o.RunFrom, RunTill: o.RunTill,
 			MemberOnly: o.Analysis.MemberOnly, Multibuy: o.Analysis.Multibuy, Image: o.Image,
+			PageImage: o.PageImage, Leaflet: o.LeafletURL(),
 		}
 		if r, ok := o.Analysis.GetRegular(c.Rule.Base); ok {
 			obs.Regular = &r

@@ -216,6 +216,13 @@ CREATE TABLE offer_checks (
 	PRIMARY KEY (product_id, offer_key)
 );
 `,
+	// 3: a display name with brand and size, read from the offer text
+	`ALTER TABLE offer_checks ADD COLUMN label TEXT NOT NULL DEFAULT '';`,
+	// 4: the leaflet page each offer is on, as an image
+	`
+ALTER TABLE offers ADD COLUMN page_image TEXT NOT NULL DEFAULT '';
+ALTER TABLE catalogs ADD COLUMN has_pages INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

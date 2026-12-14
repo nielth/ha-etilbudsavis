@@ -244,3 +244,17 @@ func (c *Client) Search(ctx context.Context, query string, loc Location) ([]Offe
 	err := c.get(ctx, "/offers/search", q, &out)
 	return out, err
 }
+
+// PageImages are one leaflet page in three sizes.
+type PageImages struct {
+	Thumb string `json:"thumb"`
+	View  string `json:"view"`
+	Zoom  string `json:"zoom"`
+}
+
+// CatalogPages lists a catalog's pages in order (page 1 first).
+func (c *Client) CatalogPages(ctx context.Context, catalogID string) ([]PageImages, error) {
+	var out []PageImages
+	err := c.get(ctx, "/catalogs/"+url.PathEscape(catalogID)+"/pages", url.Values{}, &out)
+	return out, err
+}

@@ -77,7 +77,8 @@ func (c *Checker) CheckProduct(ctx context.Context, p store.Product, now time.Ti
 			continue
 		}
 		key := store.OfferCheckKey(p, o)
-		if _, ok := done[key]; ok || queued[key] {
+		// Verdicts from before labels existed are asked again once.
+		if ck, ok := done[key]; (ok && ck.Label != "") || queued[key] {
 			continue
 		}
 		queued[key] = true
@@ -114,7 +115,8 @@ For one product the household buys, you get offers that a simple word search mat
 
 1. match: is the offer this product, in a form a shopper would compare on price? Say no for a different food that only shares a word (KYLLINGFILETPÅLEGG is sliced cold cuts, not raw chicken fillet; "Kjøttdeig av svin" is not beef mince when the product says storfe), for ready meals, sauces, snacks or drinks named after the product, and for non-food. Different brands, sizes and pack counts of the same product are a match. Follow the product's notes when given.
 2. quantity: how much of the product the offer price buys, in the product's unit (kg, l, stk ...), for the whole offer: "6-pk" avocados is 6 stk, "4 x 1,5 l" is 6 l, "600 g" is 0.6 kg, "3 for 2" at a price for 3 is 3 items' worth. Use 0 when the text does not say.
-3. reason: a few words in Norwegian on why, mostly useful when match is false.
+3. label: what a shopper would call this exact offer, with brand and size, in Norwegian, short: "Unik tørkeruller 8 ruller", "Tine meierismør 500 g", "Freia sjokoladeplater 150-200 g". The brand is often only in the description (store brands too: Unik, First Price, Eldorado, Coop, REMA 1000, Xtra). Leave out prices.
+4. reason: a few words in Norwegian on why, mostly useful when match is false.
 
 Answer for every offer id given.`
 
@@ -129,9 +131,10 @@ var schema = map[string]any{
 					"id":       map[string]any{"type": "integer"},
 					"match":    map[string]any{"type": "boolean"},
 					"quantity": map[string]any{"type": "number"},
+					"label":    map[string]any{"type": "string"},
 					"reason":   map[string]any{"type": "string"},
 				},
-				"required":             []string{"id", "match", "quantity", "reason"},
+				"required":             []string{"id", "match", "quantity", "label", "reason"},
 				"additionalProperties": false,
 			},
 		},
@@ -145,6 +148,7 @@ type answer struct {
 		ID       int     `json:"id"`
 		Match    bool    `json:"match"`
 		Quantity float64 `json:"quantity"`
+		Label    string  `json:"label"`
 		Reason   string  `json:"reason"`
 	} `json:"results"`
 }
@@ -204,7 +208,7 @@ func (c *Checker) ask(ctx context.Context, p store.Product, batch []pending, now
 			continue
 		}
 		out = append(out, store.OfferCheck{Key: batch[r.ID].key, Match: r.Match, Quantity: r.Quantity,
-			Reason: strings.TrimSpace(r.Reason), Model: c.Model, CheckedAt: now})
+			Reason: strings.TrimSpace(r.Reason), Label: strings.TrimSpace(r.Label), Model: c.Model, CheckedAt: now})
 	}
 	return out, nil
 }

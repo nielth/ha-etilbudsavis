@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -145,7 +146,18 @@ func TestToolsEndToEnd(t *testing.T) {
 	if len(fl["added_or_updated"].([]any)) < 2 {
 		t.Errorf("fill %v", fl)
 	}
-	call(t, cs, "add_to_shopping_list", map[string]any{"name": "Kjøttdeig storfe", "quantity": 0.4, "unit": "kg"})
+	added := call(t, cs, "add_to_shopping_list", map[string]any{"name": "Kjøttdeig storfe", "quantity": 0.4, "unit": "kg"})
+	if added["tracked"] != true || len(added["on_sale_now"].([]any)) == 0 {
+		t.Errorf("tracked item offers %v", added)
+	}
+	// Untracked: offers come from a text search, and no product is made.
+	onion := call(t, cs, "add_to_shopping_list", map[string]any{"name": "Rødløk"})
+	if onion["tracked"] != false || len(onion["on_sale_now"].([]any)) == 0 {
+		t.Errorf("untracked item offers %v", onion)
+	}
+	if ps := call(t, cs, "list_products", map[string]any{}); strings.Contains(fmt.Sprint(ps), "Rødløk") {
+		t.Errorf("untracked item became a product")
+	}
 	gs := call(t, cs, "get_shopping_list", map[string]any{})
 	var meat map[string]any
 	for _, it := range gs["items"].([]any) {

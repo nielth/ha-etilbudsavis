@@ -28,6 +28,41 @@ type TodoSync struct {
 	CheckoffAddsStock bool
 	Log               *slog.Logger
 	mu                sync.Mutex
+	// noDesc is set when the list cannot hold descriptions (HA's built-in
+	// Shopping list): notes are then left out instead of failing.
+	noDesc bool
+}
+
+func (t *TodoSync) desc(note string) string {
+	if t.noDesc {
+		return ""
+	}
+	return note
+}
+
+// noDescription reports HA's error for lists without descriptions.
+func noDescription(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "does not support setting field: description")
+}
+
+func (t *TodoSync) update(ctx context.Context, uid, summary, note string) error {
+	err := t.REST.TodoUpdate(ctx, t.Entity, uid, summary, "", t.desc(note))
+	if noDescription(err) {
+		t.noDesc = true
+		t.Log.Info("to-do list has no descriptions; notes are left out", "entity", t.Entity)
+		err = t.REST.TodoUpdate(ctx, t.Entity, uid, summary, "", "")
+	}
+	return err
+}
+
+func (t *TodoSync) add(ctx context.Context, summary, note string) error {
+	err := t.REST.TodoAdd(ctx, t.Entity, summary, t.desc(note))
+	if noDescription(err) {
+		t.noDesc = true
+		t.Log.Info("to-do list has no descriptions; notes are left out", "entity", t.Entity)
+		err = t.REST.TodoAdd(ctx, t.Entity, summary, "")
+	}
+	return err
 }
 
 // Summary is how an item is shown in HA: "Kyllingfilet 2 kg".
@@ -125,8 +160,8 @@ func (t *TodoSync) Sync(ctx context.Context) error {
 			if err := t.Pantry.Store.SaveShoppingItem(ctx, &it, now); err != nil {
 				errs = append(errs, err)
 			}
-		case h.Status == "needs_action" && (h.Summary != Summary(it) || h.Description != it.Note):
-			if err := t.REST.TodoUpdate(ctx, t.Entity, h.UID, Summary(it), "", it.Note); err != nil {
+		case h.Status == "needs_action" && (h.Summary != Summary(it) || h.Description != t.desc(it.Note)):
+			if err := t.update(ctx, h.UID, Summary(it), it.Note); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -145,7 +180,7 @@ func (t *TodoSync) Sync(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := t.REST.TodoAdd(ctx, t.Entity, Summary(it), it.Note); err != nil {
+		if err := t.add(ctx, Summary(it), it.Note); err != nil {
 			errs = append(errs, err)
 			continue
 		}

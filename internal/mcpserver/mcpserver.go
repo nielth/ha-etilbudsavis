@@ -36,6 +36,7 @@ Workflow tips:
 - Before saving a product, use preview_match to tune include/exclude terms so it matches only the right offers.
 - Terms are substrings (Norwegian compounds); prefix "=" for whole words ("=egg").
 - When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock).
+- add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
 - Quantities: g, kg, ml, dl, l, stk, pk, ss, ts.`
 
@@ -245,7 +246,7 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "cook_recipe", "Mark a recipe cooked: removes its ingredients from stock.", false, h.cookRecipe)
 
 	add(s, "get_shopping_list", "The shopping list (mirrored to Home Assistant), with best deal per item.", true, h.getShopping)
-	add(s, "add_to_shopping_list", "Add an item (merges with an existing one).", false, h.addShopping)
+	add(s, "add_to_shopping_list", "Add an item (merges with an existing one). Returns this week's offers for it (on_sale_now), also for untracked items; tell the user if it is on sale.", false, h.addShopping)
 	add(s, "check_off_shopping_item", "Mark an item bought; by default adds it to stock.", false, h.checkOff)
 	add(s, "remove_shopping_item", "Remove an item without buying it.", false, h.removeShopping)
 	add(s, "fill_shopping_list", "Add low-stock items, stock-up deals and/or missing recipe ingredients.", false, h.fillShopping)
@@ -312,6 +313,12 @@ func offerView(o store.Offer) map[string]any {
 		"valid_from": o.RunFrom.Local().Format("2006-01-02"), "valid_till": o.RunTill.Local().Format("2006-01-02")}
 	if o.PrePrice > 0 {
 		m["pre_price"] = o.PrePrice
+	}
+	if o.PageImage != "" {
+		m["page_image"] = o.PageImage
+	}
+	if u := o.LeafletURL(); u != "" {
+		m["leaflet_url"] = u
 	}
 	var ups []map[string]any
 	for _, p := range o.Analysis.Prices {
@@ -923,7 +930,53 @@ func (h *handlers) addShopping(ctx context.Context, in shopAddIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return saved, nil
+	sale, tracked, err := h.onSaleNow(ctx, saved)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"item": saved, "tracked": tracked, "on_sale_now": sale}, nil
+}
+
+// onSaleNow lists this week's offers for a shopping item, cheapest per unit
+// first: the tracked product's matched offers, or for anything else a text
+// search on the item's name (which can include related products).
+func (h *handlers) onSaleNow(ctx context.Context, it store.ShoppingItem) ([]map[string]any, bool, error) {
+	out := []map[string]any{}
+	now := time.Now()
+	if it.ProductID != 0 {
+		p, err := h.a.Store.GetProduct(ctx, it.ProductID)
+		if err != nil {
+			return nil, true, err
+		}
+		ev, err := h.a.Deals.EvaluateProduct(ctx, p, now)
+		if err != nil {
+			return nil, true, err
+		}
+		for i, o := range ev.Current {
+			if i == 8 {
+				break
+			}
+			v := map[string]any{"dealer": o.Dealer, "heading": o.Heading, "price": o.Price,
+				"unit_price": o.Value(), "unit": ev.Label, "valid_till": o.RunTill.Local().Format("2006-01-02")}
+			if o.Label != "" {
+				v["label"] = o.Label
+			}
+			out = append(out, v)
+		}
+		return out, true, nil
+	}
+	words := strings.Fields(match.Normalize(it.Name))
+	if len(words) == 0 {
+		return out, false, nil
+	}
+	offers, err := h.a.Store.SearchOffers(ctx, words, now, "", 8)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, o := range offers {
+		out = append(out, offerView(o))
+	}
+	return out, false, nil
 }
 
 func (h *handlers) findShopping(ctx context.Context, in shopRefIn) (store.ShoppingItem, error) {

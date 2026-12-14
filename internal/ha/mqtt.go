@@ -350,7 +350,8 @@ func productAttributes(ev deals.Evaluation, lv pantry.StockLevel, publicURL stri
 			break
 		}
 		cur = append(cur, map[string]any{"dealer": o.Dealer, "unit_price": o.Value(), "price": o.Price, "heading": o.Heading,
-			"till": o.RunTill.Local().Format("2006-01-02")})
+			"label": o.Label, "till": o.RunTill.Local().Format("2006-01-02"),
+			"page_image": o.PageImage, "leaflet_url": o.Leaflet})
 	}
 	a["offers"] = nonNil(cur)
 	// Last 12 sale observations, newest first, for template cards.

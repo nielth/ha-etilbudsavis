@@ -48,13 +48,14 @@ func (f *fakeClaude) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ID       int     `json:"id"`
 		Match    bool    `json:"match"`
 		Quantity float64 `json:"quantity"`
+		Label    string  `json:"label"`
 		Reason   string  `json:"reason"`
 	}
 	var out struct {
 		Results []result `json:"results"`
 	}
 	for _, o := range in.Offers {
-		r := result{ID: o.ID, Match: !strings.Contains(o.Heading, "PÅLEGG")}
+		r := result{ID: o.ID, Match: !strings.Contains(o.Heading, "PÅLEGG"), Label: "Prior " + strings.ToLower(o.Heading)}
 		if !r.Match {
 			r.Reason = "pålegg, ikke rå filet"
 		}
@@ -127,7 +128,7 @@ func TestCheckProduct(t *testing.T) {
 	if ck := checks[store.OfferCheckKey(p, offers[1])]; ck.Match || ck.Reason == "" {
 		t.Errorf("pålegg: %+v", ck)
 	}
-	if ck := checks[store.OfferCheckKey(p, offers[0])]; !ck.Match || ck.Quantity != 1 {
+	if ck := checks[store.OfferCheckKey(p, offers[0])]; !ck.Match || ck.Quantity != 1 || ck.Label != "Prior kyllingfilet 1 kg" {
 		t.Errorf("1 kg fillet: %+v", ck)
 	}
 

@@ -30,6 +30,7 @@ var nb = map[string]string{
 	// Notifications.
 	"%s %s %s at %s (%s)":   "%s %s %s hos %s (%s)",
 	"Buy this week (%d)":    "Ukens kjøp (%d)",
+	"%s: %s %s at %s":       "%s: %s %s hos %s",
 	"Use soon":              "Brukes snart",
 	"expired %d day(s) ago": "gikk ut for %d dag(er) siden",
 	"expires today":         "går ut i dag",

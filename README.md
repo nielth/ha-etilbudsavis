@@ -112,6 +112,10 @@ event names and event data keys are the same in every language, so automations k
 
 If `notify_services` is set, two things are pushed to the phones: the **weekly digest** and the daily **use soon** list. Single deals are events only.
 
+The weekly digest arrives as one notification per product, grouped (`etilbudsavis-weekly`): the title has the product, unit price and store, the text says how much to buy and why. The picture is the offer cut out of the leaflet; tapping it opens the whole leaflet page.
+
+Each offer in a product's `offers` attribute has `page_image` (the leaflet page it is printed on) and `leaflet_url` (the leaflet on etilbudsavis.no). With the Claude check on, `label` names the exact offer with brand and size ("Unik tørkeruller 8 ruller").
+
 **Weekly digest.** Once per leaflet week, at `weekly_day`/`weekly_at`. With an Anthropic API key, Claude gets every watched product's offers this week, price history, rating, stock (and target stock, shelf life, storage) and your preferences, picks what is worth buying now and how much, and writes the message. The prices and history come from the code; Claude only judges. Every pick must name a real product and offer, and every number in the message must appear in the data, or the rule digest is sent instead: products rated `min_rating` or better.
 
 ### Automation examples

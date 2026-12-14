@@ -20,6 +20,7 @@ import (
 
 // Pick is one product Claude thinks is worth buying this week.
 type Pick struct {
+	Emoji     string  `json:"emoji,omitempty"`
 	Product   string  `json:"product"`
 	Dealer    string  `json:"dealer"`
 	UnitPrice float64 `json:"unit_price"`
@@ -45,7 +46,12 @@ Pick only what is worth buying THIS week, and say how much:
 - Follow likes, dislikes, allergies and favourite stores.
 - Skip everything else. Zero picks is a fine answer.
 
-Write the message in %s. At most 6 lines, one per pick, best first, each like "🧈 Tine smør 89,80 kr/kg hos REMA 1000. Laveste på 3 mnd, kjøp 2 pk." Start each line with one fitting emoji. Use only numbers that appear in the data (prices with two decimals and a comma, as given); never compute new prices. The title is short, e.g. "Ukens kjøp (3)". No greeting, no sign-off.`
+Write in %s. Each pick becomes its own phone notification: the title (emoji, product, unit price, store) is made from your fields, and the text is "buy" then "reason". So:
+- emoji: one fitting emoji.
+- buy: how much and which variant (brand and size from the offer), short, e.g. "Kjøp 2 × Tine meierismør 500 g." or "Kjøp 1 (du er tom)."
+- reason: one short sentence on why it is worth it now, e.g. "Laveste pris sett på 3 mnd." No price or store (they are in the title).
+Picks best first, at most 6. Also write title (e.g. "Ukens kjøp (3)") and message (one line per pick) as a summary for Home Assistant.
+Use only numbers that appear in the data (prices with two decimals and a comma, as given); never compute new prices or savings in kroner. No greeting, no sign-off.`
 
 var weeklySchema = map[string]any{
 	"type": "object",
@@ -57,13 +63,14 @@ var weeklySchema = map[string]any{
 			"items": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
+					"emoji":      map[string]any{"type": "string"},
 					"product":    map[string]any{"type": "string"},
 					"dealer":     map[string]any{"type": "string"},
 					"unit_price": map[string]any{"type": "number"},
 					"buy":        map[string]any{"type": "string"},
 					"reason":     map[string]any{"type": "string"},
 				},
-				"required":             []string{"product", "dealer", "unit_price", "buy", "reason"},
+				"required":             []string{"emoji", "product", "dealer", "unit_price", "buy", "reason"},
 				"additionalProperties": false,
 			},
 		},
@@ -74,7 +81,7 @@ var weeklySchema = map[string]any{
 
 type weekOffer struct {
 	Dealer    string  `json:"store"`
-	Heading   string  `json:"heading"`
+	Heading   string  `json:"offer"`
 	Price     string  `json:"package_price_kr"`
 	UnitPrice string  `json:"unit_price"`
 	Till      string  `json:"valid_till"`
@@ -184,7 +191,11 @@ func weekInput(ev deals.Evaluation, lv pantry.StockLevel) weekProduct {
 		Location: ev.Product.DefaultLocation, Liked: ev.Product.Rating, StockLow: lv.Low,
 		Stock: trim(lv.Quantity) + " " + ev.Product.StockUnit}
 	for _, o := range ev.Current {
-		p.Offers = append(p.Offers, weekOffer{Dealer: o.Dealer, Heading: o.Heading, Price: deals.FormatKr(o.Price) + " kr",
+		name := o.Heading
+		if o.Label != "" {
+			name = o.Label
+		}
+		p.Offers = append(p.Offers, weekOffer{Dealer: o.Dealer, Heading: name, Price: deals.FormatKr(o.Price) + " kr",
 			UnitPrice: price(o.Value()), Till: i18n.Day(o.RunTill), Member: o.MemberOnly, Multibuy: o.Multibuy, value: o.Value()})
 	}
 	if l := ev.Stats.Lowest; l != nil {
@@ -250,7 +261,11 @@ func checkDigest(d Digest, products []weekProduct, input string) error {
 		}
 	}
 	known := numbers(input)
-	for _, v := range numbers(d.Title + "\n" + d.Message) {
+	text := d.Title + "\n" + d.Message
+	for _, pk := range d.Picks {
+		text += "\n" + pk.Buy + "\n" + pk.Reason
+	}
+	for _, v := range numbers(text) {
 		// Small whole numbers are counts, pack sizes and dates.
 		if v == math.Trunc(v) && v <= 31 {
 			continue

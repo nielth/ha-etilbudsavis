@@ -27,6 +27,8 @@ type fakeHA struct {
 	next   int
 	events []string
 	notes  []string
+	// noDesc: like HA's built-in Shopping list, which has no descriptions.
+	noDesc bool
 }
 
 func (f *fakeHA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +48,11 @@ func (f *fakeHA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return -1
+	}
+	if _, ok := d["description"]; ok && f.noDesc && strings.HasPrefix(r.URL.Path, "/api/services/todo/") {
+		w.WriteHeader(400)
+		w.Write([]byte(`{"message":"Entity does not support setting field: description"}`))
+		return
 	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/api/events/"):
@@ -208,7 +215,24 @@ func TestDealNotifiedOnce(t *testing.T) {
 		}
 	}
 	if len(fake.events) != 2 || fake.events[1] != "etilbudsavis_weekly" || len(fake.notes) != 1 ||
-		!strings.Contains(fake.notes[0], "19,90 kr/l at KIWI") || !strings.Contains(fake.notes[0], "Buy this week (1)") {
+		!strings.HasPrefix(fake.notes[0], "Melk: 19,90 kr/l at KIWI\n") {
 		t.Fatalf("events %v notes %v", fake.events, fake.notes)
+	}
+}
+
+func TestTodoWithoutDescriptions(t *testing.T) {
+	fake, ts, ps, milk := setupHA(t)
+	fake.noDesc = true
+	ctx := context.Background()
+	if _, err := ps.AddShopping(ctx, store.ShoppingItem{ProductID: milk.ID, Name: "Melk", Quantity: 2, Unit: "l", Note: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := ts.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := fake.get("Melk 2 l"); !ok || len(fake.items) != 1 {
+		t.Fatalf("items %+v", fake.items)
 	}
 }
