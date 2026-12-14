@@ -333,6 +333,7 @@ func productAttributes(ev deals.Evaluation, lv pantry.StockLevel, publicURL stri
 		"history_weeks": ev.Stats.Weeks, "median_sale_price": nz(ev.Stats.Median), "regular_price": nz(ev.Stats.RegularPrice),
 		"target_price": nz(ev.Product.TargetPrice), "vs_lowest_pct": ev.VsLowestPct, "vs_median_pct": ev.VsMedianPct,
 		"saving_pct": ev.SavingPct, "stock": lv.Quantity, "stock_unit": lv.Unit, "category": ev.Product.Category,
+		"tracked": ev.Product.Watch,
 	}
 	if b := ev.Best; b != nil {
 		a["dealer"], a["heading"], a["description"] = b.Dealer, b.Heading, truncate(b.Description, 200)

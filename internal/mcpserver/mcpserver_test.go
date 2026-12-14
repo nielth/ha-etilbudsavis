@@ -110,6 +110,23 @@ func TestToolsEndToEnd(t *testing.T) {
 	}
 	call(t, cs, "save_product", map[string]any{"name": "Kyllingfilet", "target_price": 150.0})
 
+	// Anything can be stocked; unknown items are pantry-only, not tracked.
+	call(t, cs, "add_stock", map[string]any{"product": "Hvitløk", "quantity": 2, "unit": "stk"})
+	watched := func(name string) any {
+		for _, e := range call(t, cs, "list_products", map[string]any{})["products"].([]any) {
+			if m := e.(map[string]any); m["name"] == name {
+				return m["watch"]
+			}
+		}
+		return nil
+	}
+	if w := watched("Hvitløk"); w != false {
+		t.Errorf("pantry-only item watch = %v", w)
+	}
+	call(t, cs, "save_product", map[string]any{"name": "Hvitløk", "include": []string{"hvitløk"}})
+	if w := watched("Hvitløk"); w != true {
+		t.Errorf("tracked after save_product: watch = %v", w)
+	}
 	as := call(t, cs, "add_stock", map[string]any{"product": "Kyllingfilet", "quantity": 1.2, "unit": "kg", "best_before": time.Now().AddDate(0, 0, 2).Format("2006-01-02")})
 	if as["now_have"].(float64) != 1200 {
 		t.Errorf("add_stock %v", as)

@@ -35,7 +35,7 @@ Workflow tips:
 - Start with overview for the big picture.
 - Before saving a product, use preview_match to tune include/exclude terms so it matches only the right offers.
 - Terms are substrings (Norwegian compounds); prefix "=" for whole words ("=egg").
-- When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock).
+- When the user says they bought, used or have something, update stock (add_stock / use_stock / set_stock). Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
 - add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
 - Quantities: g, kg, ml, dl, l, stk, pk, ss, ts.`
@@ -233,7 +233,7 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "delete_product", "Delete a product and its stock.", false, h.deleteProduct)
 
 	add(s, "get_inventory", "What is at home: quantities, lots with best-before dates, low stock.", true, h.getInventory)
-	add(s, "add_stock", "Add bought/received food to stock. Unknown products are created.", false, h.addStock)
+	add(s, "add_stock", "Add bought/received food to stock. Unknown items are created as pantry-only (stock, not tracked for deals); save_product with include terms starts tracking.", false, h.addStock)
 	add(s, "use_stock", "Remove used food from stock (takes what expires first).", false, h.useStock)
 	add(s, "set_stock", "Set the total amount of a product at home (after counting).", false, h.setStock)
 	add(s, "expiring_soon", "Stock with best-before within N days (or already expired).", true, h.expiringSoon)
@@ -610,6 +610,9 @@ func (h *handlers) saveProduct(ctx context.Context, in saveProductIn) (any, erro
 	setF(&p.TargetStock, in.TargetStock)
 	if in.Watch != nil {
 		p.Watch = *in.Watch
+	} else if !isNew && !p.Watch && len(in.Include) > 0 {
+		// A pantry-only item given offer terms: the user wants it tracked.
+		p.Watch = true
 	}
 	if in.Rating != nil {
 		p.Rating = *in.Rating

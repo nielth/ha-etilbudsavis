@@ -52,9 +52,11 @@ func (s *Service) ResolveProduct(ctx context.Context, name, unit string, create 
 	}
 	unit = NormalizeUnit(unit)
 	p = store.Product{
-		Name:      strings.TrimSpace(name),
-		Rule:      match.Rule{Include: []string{strings.ToLower(strings.TrimSpace(name))}, Base: BaseForUnit(unit)},
-		Watch:     true,
+		Name: strings.TrimSpace(name),
+		Rule: match.Rule{Include: []string{strings.ToLower(strings.TrimSpace(name))}, Base: BaseForUnit(unit)},
+		// Pantry-only: stock is kept, but no deal alerts or weekly picks
+		// until the user asks to track it.
+		Watch:     false,
 		StockUnit: unit,
 	}
 	err = s.Store.SaveProduct(ctx, &p, s.now())

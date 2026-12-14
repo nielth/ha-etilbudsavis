@@ -25,7 +25,7 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
 - **Products** you care about, with match rules ("kyllingfilet" but not "pålegg"), an optional target
   price, and stock settings.
 - **Verdict per product**: best offer now, lowest seen, typical sale price, regular price, and advice.
-- **Pantry**: stock in lots with best-before dates, uses what expires first, low-stock thresholds.
+- **Pantry**: stock in lots with best-before dates, uses what expires first, low-stock thresholds. Anything can be stocked: items you only keep at home (løk, melk) are pantry-only (`watch: false`), with stock but no deal alerts, until you track them.
 - **Recipes**: what you can cook from stock, what it costs at this week's prices vs usual, suggestions
   that use food before it expires, and "cook" removes the ingredients from stock.
 - **Shopping list**, mirrored **both ways** with a Home Assistant to-do list. Ticking an item in HA marks it bought
