@@ -1,6 +1,6 @@
 *.db
 *.db-shm
 *.db-wal
-/ha-etilbudsavis
-/config/ha-etilbudsavis.yaml
+/kjokkenhjelp
+/config/kjokkenhjelp.yaml
 .env

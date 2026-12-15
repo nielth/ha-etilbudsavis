@@ -17,12 +17,12 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
 )
 
 //go:embed templates/*.html
@@ -133,7 +133,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			got = r.URL.Query().Get("token")
 		}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="ha-etilbudsavis"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="kjokkenhjelp"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

@@ -9,10 +9,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/config"
-	"ha-etilbudsavis/internal/meny/menytest"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/config"
+	"kjokkenhjelp/internal/meny/menytest"
+	"kjokkenhjelp/internal/store"
 )
 
 func nutritionSession(t *testing.T) *mcp.ClientSession {

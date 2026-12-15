@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 // Rule describes which offers belong to a product.

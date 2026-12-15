@@ -17,17 +17,17 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/unitprice"
-	"ha-etilbudsavis/internal/webrecipes"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/unitprice"
+	"kjokkenhjelp/internal/webrecipes"
 )
 
-const instructions = `Etilbudsavis tracks Norwegian grocery leaflet offers (etilbudsavis.no) and the user's household:
+const instructions = `Kjøkkenhjelp tracks Norwegian grocery leaflet offers (etilbudsavis.no) and the user's household:
 products they care about, stock at home with best-before dates, recipes, a shopping list (mirrored to Home Assistant) and preferences.
 
 Prices: always compare unit prices (kr/kg, kr/l, kr/stk), never package prices. A product's history holds every sale price seen,
@@ -58,7 +58,7 @@ func languageNote() string {
 
 // New builds the MCP server.
 func New(a *app.App, version string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "ha-etilbudsavis", Title: "Etilbudsavis: grocery prices & pantry", Version: version},
+	s := mcp.NewServer(&mcp.Implementation{Name: "kjokkenhjelp", Title: "Kjøkkenhjelp: grocery prices, pantry, recipes & calories", Version: version},
 		&mcp.ServerOptions{Instructions: instructions + nutritionNote(a) + languageNote()})
 	h := &handlers{a: a}
 	h.register(s)
@@ -1425,7 +1425,7 @@ func (h *handlers) picture(ctx context.Context, url string) ([]byte, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("User-Agent", "ha-etilbudsavis/1.0 (personal recipe collection)")
+	req.Header.Set("User-Agent", "kjokkenhjelp/1.0 (personal recipe collection)")
 	resp, err := pictureClient.Do(req)
 	if err != nil {
 		return nil, "", err

@@ -14,9 +14,9 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 // fakeClaude answers like the Messages API: rejects offers with "PÅLEGG"

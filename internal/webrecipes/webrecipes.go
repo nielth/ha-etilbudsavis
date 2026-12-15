@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
 )
 
 // Source is one recipe website.
@@ -47,7 +47,7 @@ func New(st *store.Store, log *slog.Logger) *Crawler {
 	return &Crawler{
 		Store:     st,
 		HTTP:      &http.Client{Timeout: 30 * time.Second},
-		UserAgent: "ha-etilbudsavis/1.0 (personal recipe collection)",
+		UserAgent: "kjokkenhjelp/1.0 (personal recipe collection)",
 		Delay:     time.Second,
 		Log:       log,
 	}

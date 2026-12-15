@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/tjek"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/tjek"
 )
 
 // A catalog's offers get the image of the page they are printed on, and the

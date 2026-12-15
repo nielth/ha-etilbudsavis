@@ -1,13 +1,13 @@
-// Command ha-etilbudsavis tracks grocery offers from etilbudsavis.no with unit
+// Command kjokkenhjelp tracks grocery offers from etilbudsavis.no with unit
 // price history, keeps a pantry/recipe/shopping database, publishes it to
 // Home Assistant and serves an MCP endpoint.
 //
-//	ha-etilbudsavis serve      run everything (sync loop, HA, web UI, MCP over HTTP)
-//	ha-etilbudsavis mcp        MCP over stdio (for a local Claude client)
-//	ha-etilbudsavis sync       fetch offers once
-//	ha-etilbudsavis import F   import products/recipes/preferences from YAML
-//	ha-etilbudsavis reanalyze  recompute unit prices of stored offers
-//	ha-etilbudsavis deals      print the current verdict per product
+//	kjokkenhjelp serve      run everything (sync loop, HA, web UI, MCP over HTTP)
+//	kjokkenhjelp mcp        MCP over stdio (for a local Claude client)
+//	kjokkenhjelp sync       fetch offers once
+//	kjokkenhjelp import F   import products/recipes/preferences from YAML
+//	kjokkenhjelp reanalyze  recompute unit prices of stored offers
+//	kjokkenhjelp deals      print the current verdict per product
 package main
 
 import (
@@ -26,28 +26,28 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/config"
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/ingest"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/mcpserver"
-	"ha-etilbudsavis/internal/seed"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/web"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/config"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/ingest"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/mcpserver"
+	"kjokkenhjelp/internal/seed"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/web"
 )
 
 var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "ha-etilbudsavis:", err)
+		fmt.Fprintln(os.Stderr, "kjokkenhjelp:", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `usage: ha-etilbudsavis [-config ha-etilbudsavis.yaml] [-v] <command>
+	fmt.Fprintf(os.Stderr, `usage: kjokkenhjelp [-config kjokkenhjelp.yaml] [-v] <command>
 
 commands:
   serve        run sync loop, Home Assistant integration, web UI and MCP (HTTP)
@@ -64,7 +64,7 @@ commands:
 }
 
 func run() error {
-	cfgPath := flag.String("config", envOr("ETILBUDSAVIS_CONFIG", ""), "config file (YAML)")
+	cfgPath := flag.String("config", envOr("KJOKKENHJELP_CONFIG", ""), "config file (YAML)")
 	verbose := flag.Bool("v", false, "debug logging")
 	flag.Usage = usage
 	flag.Parse()
@@ -86,7 +86,7 @@ func run() error {
 		return nil
 	case "health":
 		// For container health checks (the image has no curl/wget).
-		addr := envOr("ETILBUDSAVIS_HTTP_ADDR", ":8080")
+		addr := envOr("KJOKKENHJELP_HTTP_ADDR", ":8080")
 		if addr[0] == ':' {
 			addr = "127.0.0.1" + addr
 		}

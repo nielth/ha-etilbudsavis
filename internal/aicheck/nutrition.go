@@ -8,7 +8,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/store"
 )
 
 // ParsedLine is an ingredient line in grams with a generic food name.

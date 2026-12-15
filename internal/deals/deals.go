@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 type Rating string

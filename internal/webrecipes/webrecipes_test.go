@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/store"
 )
 
 const recipePage = `<html><head>

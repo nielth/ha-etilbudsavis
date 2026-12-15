@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 var now = time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)

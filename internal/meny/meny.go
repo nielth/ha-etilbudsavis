@@ -22,7 +22,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"ha-etilbudsavis/internal/match"
+	"kjokkenhjelp/internal/match"
 )
 
 // ErrNotFound: no such food, recipe or diary entry.

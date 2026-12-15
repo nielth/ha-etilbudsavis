@@ -4,13 +4,14 @@
 #
 # Home Assistant runs with network_mode: host on the same server:
 # - HA connects to the broker at 127.0.0.1:1883 (MQTT integration).
-# - Etilbudsavis reaches HA through host.docker.internal:8123.
-# The web UI is on the LAN at http://<server>:${ETILBUDSAVIS_PORT:-8090}. It is also on
-# `public-caddy`, so a Caddy route to http://ha-etilbudsavis:8080 can be added later.
+# - Kjøkkenhjelp reaches HA through host.docker.internal:8123.
+# The web UI is on the LAN at http://<server>:${KJOKKENHJELP_PORT:-8090}. It is also on
+# `public-caddy`, as http://kjokkenhjelp:8080 (and ha-etilbudsavis:8080, its name before).
+name: kjokkenhjelp
 services:
   mosquitto:
     image: eclipse-mosquitto:2
-    container_name: ha-etilbudsavis-mosquitto
+    container_name: kjokkenhjelp-mosquitto
     restart: unless-stopped
     environment:
       - MQTT_PASSWORD=${MQTT_PASSWORD}
@@ -23,58 +24,65 @@ services:
         set -e
         printf 'listener 1883\nallow_anonymous false\npassword_file /tmp/passwd\npersistence true\npersistence_location /mosquitto/data/\nlog_dest stdout\n' > /tmp/mosquitto.conf
         touch /tmp/passwd && chmod 0600 /tmp/passwd
-        mosquitto_passwd -b /tmp/passwd ha-etilbudsavis "$$MQTT_PASSWORD"
+        mosquitto_passwd -b /tmp/passwd kjokkenhjelp "$$MQTT_PASSWORD"
         mosquitto_passwd -b /tmp/passwd homeassistant "$$MQTT_HA_PASSWORD"
         # Created as root (mosquitto_passwd wants that), then owned by the
         # broker's user, which is what the broker checks.
         chown mosquitto:mosquitto /tmp/passwd
         exec mosquitto -c /tmp/mosquitto.conf
     volumes:
-      - ha-etilbudsavis-mosquitto-data:/mosquitto/data
+      - kjokkenhjelp-mosquitto-data:/mosquitto/data
     ports:
       - "1883:1883"
     networks:
-      - ha-etilbudsavis-internal
+      - kjokkenhjelp-internal
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -u ha-etilbudsavis -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3"]
+      test: ["CMD-SHELL", "mosquitto_sub -u kjokkenhjelp -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 10s
 
-  ha-etilbudsavis:
+  kjokkenhjelp:
     build: .
-    container_name: ha-etilbudsavis
+    container_name: kjokkenhjelp
     restart: unless-stopped
     environment:
-      - ETILBUDSAVIS_TOKEN=${ETILBUDSAVIS_TOKEN}
-      - ETILBUDSAVIS_PUBLIC_URL=${ETILBUDSAVIS_PUBLIC_URL}
+      - KJOKKENHJELP_TOKEN=${KJOKKENHJELP_TOKEN}
+      - KJOKKENHJELP_PUBLIC_URL=${KJOKKENHJELP_PUBLIC_URL}
       - HA_TOKEN=${HA_TOKEN}
       - MQTT_PASSWORD=${MQTT_PASSWORD}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - ETILBUDSAVIS_LANGUAGE=${ETILBUDSAVIS_LANGUAGE:-nb}
+      - KJOKKENHJELP_LANGUAGE=${KJOKKENHJELP_LANGUAGE:-nb}
+      # The database from before the rename.
+      - KJOKKENHJELP_DATABASE=/data/ha-etilbudsavis.db
       - MENY_MYSQL_DSN=${MENY_MYSQL_DSN:-}
     volumes:
-      - ./deploy/ha-etilbudsavis.yaml:/config/ha-etilbudsavis.yaml:ro
-      - ha-etilbudsavis-data:/data
+      - ./deploy/kjokkenhjelp.yaml:/config/kjokkenhjelp.yaml:ro
+      - kjokkenhjelp-data:/data
     expose:
       - 8080
     ports:
-      - "${ETILBUDSAVIS_PORT:-8090}:8080"
+      - "${KJOKKENHJELP_PORT:-8090}:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
-      - ha-etilbudsavis-internal
-      - public-caddy
+      kjokkenhjelp-internal: {}
+      public-caddy:
+        # Caddy's route for etilbudsavis.nielth.com still uses the old name.
+        aliases: [ha-etilbudsavis]
     depends_on:
       mosquitto:
         condition: service_healthy
 
+# The volumes made before the rename, by name: the data stays.
 volumes:
-  ha-etilbudsavis-mosquitto-data:
-  ha-etilbudsavis-data:
+  kjokkenhjelp-mosquitto-data:
+    name: ha-etilbudsavis_ha-etilbudsavis-mosquitto-data
+  kjokkenhjelp-data:
+    name: ha-etilbudsavis_ha-etilbudsavis-data
 
 networks:
-  ha-etilbudsavis-internal: {}
+  kjokkenhjelp-internal: {}
   public-caddy:
     external: true

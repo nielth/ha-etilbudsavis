@@ -8,7 +8,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/store"
 )
 
 const shoppingSystem = `The user has written an item on their grocery shopping list, in Norwegian ("ris", "brunt sukker", "søtpotet").

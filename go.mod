@@ -1,4 +1,4 @@
-module ha-etilbudsavis
+module kjokkenhjelp
 
 go 1.27.5
 

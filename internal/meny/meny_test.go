@@ -6,8 +6,8 @@ import (
 	"math"
 	"testing"
 
-	"ha-etilbudsavis/internal/meny"
-	"ha-etilbudsavis/internal/meny/menytest"
+	"kjokkenhjelp/internal/meny"
+	"kjokkenhjelp/internal/meny/menytest"
 )
 
 // open connects as user to a fresh test database; more users share it.

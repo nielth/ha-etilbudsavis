@@ -3,7 +3,7 @@ package match
 import (
 	"testing"
 
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 func TestMatchText(t *testing.T) {

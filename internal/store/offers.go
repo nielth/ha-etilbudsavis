@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 type Dealer struct {

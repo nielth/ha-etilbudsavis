@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 // fakeHA implements the to-do services and event endpoint of the HA REST API.

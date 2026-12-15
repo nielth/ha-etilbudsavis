@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/aicheck"
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/aicheck"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
 )
 
 // Notifier announces deals and expiring food. Every notification is sent

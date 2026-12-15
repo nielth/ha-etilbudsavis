@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 type dimension string

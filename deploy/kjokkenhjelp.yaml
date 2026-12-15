@@ -1,4 +1,4 @@
-# Etilbudsavis config used by compose.yaml. Secrets and URLs come from .env.
+# Kjøkkenhjelp config used by compose.yaml. Secrets and URLs come from .env.
 
 location:
   lat: 58.9700    # Stavanger
@@ -12,15 +12,15 @@ timezone: Europe/Oslo
 http:
   addr: ":8080"
   # Links in notifications and HA devices.
-  public_url: "${ETILBUDSAVIS_PUBLIC_URL}"
-  token: "${ETILBUDSAVIS_TOKEN}"
+  public_url: "${KJOKKENHJELP_PUBLIC_URL}"
+  token: "${KJOKKENHJELP_TOKEN}"
 
 mqtt:
   url: "tcp://mosquitto:1883"
-  username: ha-etilbudsavis
+  username: kjokkenhjelp
   password: "${MQTT_PASSWORD}"
   discovery_prefix: homeassistant
-  base_topic: etilbudsavis
+  base_topic: etilbudsavis   # kept: HA's entities are on these topics
 
 homeassistant:
   url: "http://host.docker.internal:8123"

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
 )
 
 // TodoSync mirrors the shopping list to an HA to-do entity, both ways:

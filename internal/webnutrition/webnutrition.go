@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/aicheck"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/meny"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/aicheck"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/meny"
+	"kjokkenhjelp/internal/store"
 )
 
 // AI is what Claude does here (aicheck.Checker).

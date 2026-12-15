@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"ha-etilbudsavis/internal/aicheck"
-	"ha-etilbudsavis/internal/meny"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/aicheck"
+	"kjokkenhjelp/internal/meny"
+	"kjokkenhjelp/internal/store"
 )
 
 type fakeFoods map[string][]meny.Food

@@ -1,11 +1,14 @@
-# Etilbudsavis
+# Kjøkkenhjelp
 
 Grocery offers from [etilbudsavis.no](https://etilbudsavis.no) with **unit price history**, a pantry
-(stock with best-before dates), recipes, a shopping list, and preferences. It publishes everything to
-Home Assistant and lets Claude run it through MCP. Written in Go, one binary, SQLite.
+(stock with best-before dates), recipes, a shopping list, preferences and calorie tracking. It publishes
+everything to Home Assistant and lets Claude run it through MCP. Written in Go, one binary, SQLite.
+
+It was called *ha-etilbudsavis* before; Home Assistant IDs, MQTT topics and event names still start with
+`etilbudsavis`, so existing entities and automations keep working.
 
 The point: **never be fooled by "on sale".** 150 kr for 1 kg one week and 150 kr for 500 g the next
-are both "tilbud", but one is 300 kr/kg. Etilbudsavis compares every offer in kr/kg, kr/l or kr/stk
+are both "tilbud", but one is 300 kr/kg. Kjøkkenhjelp compares every offer in kr/kg, kr/l or kr/stk
 against every sale seen before, and tells you **buy**, **good**, **average** or **wait (it was 150 kr/kg at KIWI in week 48)**.
 
 ```
@@ -48,27 +51,27 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
 
 ## Quick start (Docker)
 
-`compose.yaml` runs Etilbudsavis and a Mosquitto MQTT broker next to Home Assistant, with plain
+`compose.yaml` runs Kjøkkenhjelp and a Mosquitto MQTT broker next to Home Assistant, with plain
 `docker compose` or as a Komodo stack. Full steps: [`deploy/README.md`](deploy/README.md).
 
 ```sh
 cp .env.example .env                  # tokens and MQTT passwords
 docker compose up -d --build
-docker compose exec ha-etilbudsavis ha-etilbudsavis import /examples/household.yaml
+docker compose exec kjokkenhjelp kjokkenhjelp import /examples/household.yaml
 ```
 
 Open `http://<host>:8090`. The first sync runs at start-up (about 10 s, roughly 1,500 offers).
 
-Without Docker: `go build ./cmd/ha-etilbudsavis && ./ha-etilbudsavis -config config/ha-etilbudsavis.yaml serve`.
+Without Docker: `go build ./cmd/kjokkenhjelp && ./kjokkenhjelp -config config/kjokkenhjelp.yaml serve`.
 
 ### Configuration
 
-See [`config/ha-etilbudsavis.example.yaml`](config/ha-etilbudsavis.example.yaml). The important parts:
+See [`config/kjokkenhjelp.example.yaml`](config/kjokkenhjelp.example.yaml). The important parts:
 
 | Key | Meaning |
 |---|---|
 | `location.lat/lng/radius_km` | Where you shop; leaflets are regional. Default: Stavanger, 15 km (covers Sandnes and Sola). |
-| `language` | `nb` (default) or `en`, for advice, notifications, HA entity names, shopping notes and the web UI. Change it and restart. Also `ETILBUDSAVIS_LANGUAGE`. |
+| `language` | `nb` (default) or `en`, for advice, notifications, HA entity names, shopping notes and the web UI. Change it and restart. Also `KJOKKENHJELP_LANGUAGE`. |
 | `dealers` | Chains to track. Empty = all grocery chains. |
 | `http.token` | Bearer token for `/mcp` and `/api`. The read-only UI stays open on your LAN. |
 | `mqtt.url` | Your broker (e.g. the Mosquitto add-on). Empty disables MQTT. |
@@ -86,7 +89,7 @@ See [`config/ha-etilbudsavis.example.yaml`](config/ha-etilbudsavis.example.yaml)
 1. Install the **Mosquitto broker** add-on and the **MQTT** integration (if you have not already).
 2. Add a **Local To-do** list called *Handleliste* (`todo.handleliste`).
 3. Create a **long-lived access token** (your profile → Security) and put it in `.env`.
-4. Start Etilbudsavis. A **Etilbudsavis** hub device and one device per product appear under the MQTT integration.
+4. Start Kjøkkenhjelp. An **Etilbudsavis** hub device and one device per product appear under the MQTT integration.
 
 ### Entities
 
@@ -130,7 +133,7 @@ Each offer in a product's `offers` attribute has `page_image` (the leaflet page 
 ```yaml
 # Only bother me about deals for things I am low on.
 automation:
-  - alias: Etilbudsavis – deal on something I'm low on
+  - alias: Kjøkkenhjelp – deal on something I'm low on
     trigger:
       - platform: event
         event_type: etilbudsavis_deal
@@ -146,7 +149,7 @@ automation:
             url: "{{ trigger.event.data.url }}"
 
   # Reminder when arriving at a store with items on the list.
-  - alias: Etilbudsavis – shopping list at the store
+  - alias: Kjøkkenhjelp – shopping list at the store
     trigger:
       - platform: zone
         entity_id: person.you
@@ -162,7 +165,7 @@ automation:
             {{ state_attr('sensor.etilbudsavis_shopping', 'items') | map(attribute='name') | join(', ') }}
 
   # Fill the shopping list every Sunday morning, when new leaflets are out.
-  - alias: Etilbudsavis – weekly shopping list
+  - alias: Kjøkkenhjelp – weekly shopping list
     trigger:
       - platform: time
         at: "09:00"
@@ -203,7 +206,7 @@ days_to_show: 180
 ```yaml
 # Full history chart and offer list from the web UI
 type: iframe
-url: http://ha-etilbudsavis.lan:8080/product/kyllingfilet
+url: http://kjokkenhjelp.lan:8080/product/kyllingfilet
 aspect_ratio: 120%
 ```
 
@@ -222,8 +225,8 @@ entities:
 Over HTTP (the server must be running):
 
 ```sh
-claude mcp add --transport http ha-etilbudsavis http://ha-etilbudsavis.lan:8080/mcp \
-  --header "Authorization: Bearer $ETILBUDSAVIS_TOKEN"
+claude mcp add --transport http kjokkenhjelp http://kjokkenhjelp.lan:8080/mcp \
+  --header "Authorization: Bearer $KJOKKENHJELP_TOKEN"
 ```
 
 **Home Assistant** (so its Claude agent, and Siri through Assist, can use the tools): add the *Model Context Protocol* integration with the URL `http://<server>:8090/mcp?token=<token>`, then pick it under the conversation agent's *Control Home Assistant* APIs. HA's client cannot send headers, so a direct request may carry the token in the URL; requests through a reverse proxy (with `X-Forwarded-For`) must use the header, so the token stays out of proxy logs.
@@ -233,7 +236,7 @@ Or over stdio, against a local database file:
 ```json
 {
   "mcpServers": {
-    "ha-etilbudsavis": { "command": "/path/to/ha-etilbudsavis", "args": ["-config", "/path/to/ha-etilbudsavis.yaml", "mcp"] }
+    "kjokkenhjelp": { "command": "/path/to/kjokkenhjelp", "args": ["-config", "/path/to/kjokkenhjelp.yaml", "mcp"] }
   }
 }
 ```
@@ -364,20 +367,20 @@ With an Anthropic API key, Claude Haiku looks at each offer the word rule matche
 - **Is it really the product?** `KYLLINGFILETPÅLEGG` is cold cuts, not raw fillet. Rejected offers are left out of prices, history and ratings. The product's `notes` are passed along, so "bare storfe" or "ikke økologisk" steer it.
 - **How much does the price buy?** When the leaflet did not confirm the unit price (source `computed` or none), Claude's reading of the package (`6-pk`, `4 x 1,5 l`, `3 for 2`) gives the unit price, marked `checked`. Prices the leaflet confirms (`verified`) are never replaced.
 
-Only offers from the last three weeks are sent, and each text only once, so it is a few dozen small requests a week. Verdicts are stored in the `offer_checks` table. Without a key, or if a request fails, the word rules decide as before. `ha-etilbudsavis check` runs it now and prints the verdicts.
+Only offers from the last three weeks are sent, and each text only once, so it is a few dozen small requests a week. Verdicts are stored in the `offer_checks` table. Without a key, or if a request fails, the word rules decide as before. `kjokkenhjelp check` runs it now and prints the verdicts.
 
 ## CLI
 
 ```
-ha-etilbudsavis serve          everything: sync loop, HA, web UI, MCP over HTTP
-ha-etilbudsavis mcp            MCP over stdio
-ha-etilbudsavis sync           fetch leaflets once
-ha-etilbudsavis import FILE    import products / recipes / preferences (upsert by name)
-ha-etilbudsavis reanalyze      recompute unit prices of stored offers (after parser updates)
-ha-etilbudsavis deals          print the verdict per product
-ha-etilbudsavis check          let Claude check this week's matched offers and print its verdicts
-ha-etilbudsavis recipes        read new and changed recipes from the recipe websites now
-ha-etilbudsavis health         container health check
+kjokkenhjelp serve          everything: sync loop, HA, web UI, MCP over HTTP
+kjokkenhjelp mcp            MCP over stdio
+kjokkenhjelp sync           fetch leaflets once
+kjokkenhjelp import FILE    import products / recipes / preferences (upsert by name)
+kjokkenhjelp reanalyze      recompute unit prices of stored offers (after parser updates)
+kjokkenhjelp deals          print the verdict per product
+kjokkenhjelp check          let Claude check this week's matched offers and print its verdicts
+kjokkenhjelp recipes        read new and changed recipes from the recipe websites now
+kjokkenhjelp health         container health check
 ```
 
 ## Development

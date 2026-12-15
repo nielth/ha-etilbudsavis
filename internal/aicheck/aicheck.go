@@ -16,8 +16,8 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
 )
 
 // DefaultModel is cheap and fast enough for a few dozen offers per sync.

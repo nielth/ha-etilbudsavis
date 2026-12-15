@@ -12,10 +12,10 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
 )
 
 const nodeID = "etilbudsavis"

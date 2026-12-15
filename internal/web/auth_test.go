@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/config"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/config"
 )
 
 func TestMCPAuth(t *testing.T) {

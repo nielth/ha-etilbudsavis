@@ -14,12 +14,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ha-etilbudsavis/internal/app"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/meny"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/webrecipes"
+	"kjokkenhjelp/internal/app"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/meny"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/webrecipes"
 )
 
 type foodSearchIn struct {

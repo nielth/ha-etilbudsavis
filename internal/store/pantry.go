@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/match"
+	"kjokkenhjelp/internal/match"
 )
 
 // Product is something the user buys, likes, stocks or cooks with.

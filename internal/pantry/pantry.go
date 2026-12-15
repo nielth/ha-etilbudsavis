@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
 )
 
 type Service struct {

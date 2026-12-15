@@ -9,10 +9,10 @@ import (
 	"log/slog"
 	"time"
 
-	"ha-etilbudsavis/internal/match"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/tjek"
-	"ha-etilbudsavis/internal/unitprice"
+	"kjokkenhjelp/internal/match"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/tjek"
+	"kjokkenhjelp/internal/unitprice"
 )
 
 // DefaultDealers are the Norwegian grocery chains on etilbudsavis.no, by

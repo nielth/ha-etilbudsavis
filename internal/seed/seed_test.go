@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/ingest"
-	"ha-etilbudsavis/internal/store"
-	"ha-etilbudsavis/internal/tjek"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/ingest"
+	"kjokkenhjelp/internal/store"
+	"kjokkenhjelp/internal/tjek"
 )
 
 func fixtureStore(t *testing.T) *store.Store {

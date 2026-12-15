@@ -12,10 +12,10 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/pantry"
-	"ha-etilbudsavis/internal/store"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/store"
 )
 
 // Pick is one product Claude thinks is worth buying this week.

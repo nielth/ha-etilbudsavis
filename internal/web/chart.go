@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"ha-etilbudsavis/internal/deals"
-	"ha-etilbudsavis/internal/i18n"
-	"ha-etilbudsavis/internal/match"
+	"kjokkenhjelp/internal/deals"
+	"kjokkenhjelp/internal/i18n"
+	"kjokkenhjelp/internal/match"
 )
 
 // Dealers keep one colour slot everywhere (colour follows the entity).
