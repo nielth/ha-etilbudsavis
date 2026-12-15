@@ -53,6 +53,7 @@ services:
       - MQTT_PASSWORD=${MQTT_PASSWORD}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ETILBUDSAVIS_LANGUAGE=${ETILBUDSAVIS_LANGUAGE:-nb}
+      - MENY_MYSQL_DSN=${MENY_MYSQL_DSN:-}
     volumes:
       - ./deploy/ha-etilbudsavis.yaml:/config/ha-etilbudsavis.yaml:ro
       - ha-etilbudsavis-data:/data

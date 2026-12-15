@@ -32,10 +32,14 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
   **and adds it to stock**. Items you type in HA ("Melk 2 l") are imported.
 - **Home Assistant**: a device per product with price, lowest-seen, deal rating, **editable stock**,
   low-stock and best-before entities; hub sensors; buttons; events and push notifications.
-- **MCP server** (HTTP and stdio) with 32 tools, so you can say *"I bought 2 kg chicken"*,
+- **MCP server** (HTTP and stdio) with 32 tools (43 with calorie tracking), so you can say *"I bought 2 kg chicken"*,
   *"what's worth stocking up on this week?"*, *"add tacos for 4 to the list"*.
 - **Recipe websites**: recipes (schema.org) read from sites you list, checked weekly, searchable by
   what you have: *"a recipe from Det glade kjøkken with søtpotet and fløte"*.
+- **Calorie tracking** (optional) on a [meny-scrape](#calorie-tracking-meny-scrape) database: nutrition for
+  every Meny product, recipes built ingredient by ingredient while you cook (*"I'm using 1 gul løk"*, taken
+  out of the pantry too), portions or grams eaten written to a food diary, and kcal, protein, fat, carbs and
+  fiber per portion for every recipe-website recipe, to choose by.
 - **Web UI** with price history charts, search over all offers (current and past), inventory, recipes.
 
 > **History starts at your first sync.** The etilbudsavis API only lists running leaflets, so there is
@@ -240,6 +244,9 @@ Tools: `overview`, `search_offers`, `price_history`, `best_deals`, `preview_matc
 `delete_recipe`, `suggest_recipes`, `meal_ideas`, `search_web_recipes`, `get_web_recipe`, `cook_recipe`, `get_shopping_list`, `add_to_shopping_list`,
 `check_off_shopping_item`, `remove_shopping_item`, `fill_shopping_list`, `get_preferences`,
 `set_preference`, `remove_preference`.
+With calorie tracking also: `search_foods`, `list_tracked_recipes`, `get_tracked_recipe`,
+`create_tracked_recipe`, `add_tracked_ingredient`, `change_tracked_ingredient`, `update_tracked_recipe`,
+`log_meal`, `log_food`, `get_diary`, `delete_diary_entry`.
 
 Things to say:
 
@@ -249,6 +256,43 @@ Things to say:
 - *"I bought 1.2 kg kyllingfilet, best before Friday, it's in the freezer."*
 - *"Save this recipe for 4: …"* / *"What can I make tonight?"* / *"We made the taco."*
 - *"I'm allergic to nuts. I don't like koriander."*
+- *"Find a dinner from Det glade kjøkken under 600 kcal with lots of protein."*
+- *"I'm making soup. I'm using 1 gul løk … 4 gulrøtter, about 300 g … 2 dl kremfløte. It makes 4 portions; I ate 1,5."*
+
+## Calorie tracking (meny-scrape)
+
+With `nutrition.mysql_dsn` set, the server reads a meny-scrape MySQL database (a separate scraper of
+meny.no products with a calorie-tracking website): every Meny product with nutrition per 100 g (your corrections and own foods in meny-scrape
+included). Your calorie tracking is kept there too, in your meny-scrape account (`nutrition.user_id`), so
+the meny-scrape website shows the same recipes and food diary.
+
+- **Cooking along**: `add_tracked_ingredient` finds the food (the plain item first: "melk" is Helmelk, not
+  Melkesjokolade), works out grams (pieces of loose produce from Meny's weight per piece, dl and ss through
+  the food's density), adds it to the recipe being cooked (the same food again adds to it), and takes it out
+  of the pantry when it is there.
+- **Eating**: `log_meal` with portions (1, 1.5, 2) or grams of the whole pot (*"1,5 kg, I ate 400 g"*).
+- **Recipe websites**: in the background, Claude (`ai`) turns each recipe's ingredient lines into grams and
+  picks the Meny product for each food (remembered per food, so each is looked up once). Search by
+  `max_kcal`, `min_protein_g` and `sort`; `get_web_recipe` shows the nutrition per line. The first run over
+  about 1,700 recipes takes a few hours and costs well under a dollar with Haiku.
+
+The server needs its own MySQL user, allowed only from Docker's networks (`172.%`) and only the tables
+it uses. Run once in the meny-scrape database (as root), with a password of your own:
+
+```sql
+CREATE USER 'etilbudsavis'@'172.%' IDENTIFIED BY 'a-long-random-password';
+GRANT SELECT ON meny.products TO 'etilbudsavis'@'172.%';
+GRANT SELECT ON meny.user_product_overrides TO 'etilbudsavis'@'172.%';
+GRANT SELECT (id, calorie_goal) ON meny.users TO 'etilbudsavis'@'172.%';
+GRANT SELECT, INSERT, UPDATE ON meny.user_products TO 'etilbudsavis'@'172.%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipes TO 'etilbudsavis'@'172.%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipe_items TO 'etilbudsavis'@'172.%';
+GRANT SELECT, INSERT, DELETE ON meny.diet_entries TO 'etilbudsavis'@'172.%';
+```
+
+Then set `MENY_MYSQL_DSN=etilbudsavis:<password>@tcp(host.docker.internal:3307)/meny` in `.env`.
+The tests use a MySQL of their own: `MENY_TEST_DSN='root:test@tcp(127.0.0.1:33099)/' go test ./...`
+(see `internal/meny/menytest`).
 
 ## How unit prices are computed
 

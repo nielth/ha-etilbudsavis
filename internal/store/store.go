@@ -248,6 +248,37 @@ CREATE TABLE web_recipe_sources (
 	last_sync INTEGER NOT NULL
 );
 `,
+	// 6: nutrition worked out for recipe-website recipes, and which shop
+	// product (meny-scrape) each food word stands for
+	`
+CREATE TABLE web_recipe_nutrition (
+	url         TEXT PRIMARY KEY,
+	lastmod     TEXT NOT NULL DEFAULT '',
+	servings    REAL NOT NULL DEFAULT 0,
+	grams       REAL NOT NULL DEFAULT 0,
+	kcal        REAL NOT NULL DEFAULT 0,
+	protein     REAL NOT NULL DEFAULT 0,
+	fat         REAL NOT NULL DEFAULT 0,
+	carbs       REAL NOT NULL DEFAULT 0,
+	fiber       REAL NOT NULL DEFAULT 0,
+	items       TEXT NOT NULL DEFAULT '[]',
+	estimated   INTEGER NOT NULL DEFAULT 0,
+	error       TEXT NOT NULL DEFAULT '',
+	model       TEXT NOT NULL DEFAULT '',
+	computed_at INTEGER NOT NULL
+);
+CREATE TABLE food_matches (
+	term       TEXT PRIMARY KEY,
+	doc_id     TEXT NOT NULL DEFAULT '',
+	product    TEXT NOT NULL DEFAULT '',
+	kcal       REAL NOT NULL DEFAULT 0,
+	protein    REAL NOT NULL DEFAULT 0,
+	fat        REAL NOT NULL DEFAULT 0,
+	carbs      REAL NOT NULL DEFAULT 0,
+	fiber      REAL NOT NULL DEFAULT 0,
+	matched_at INTEGER NOT NULL
+);
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

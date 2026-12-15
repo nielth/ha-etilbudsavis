@@ -27,6 +27,17 @@ type Config struct {
 	Deals        Deals         `yaml:"deals"`
 	AI           AI            `yaml:"ai"`
 	Recipes      Recipes       `yaml:"recipes"`
+	Nutrition    Nutrition     `yaml:"nutrition"`
+}
+
+// Nutrition connects to a meny-scrape database (MySQL): nutrition per
+// product, and the user's calorie tracking (recipes and food diary) kept
+// there. Off without a DSN.
+type Nutrition struct {
+	// go-sql-driver DSN, e.g. "etilbudsavis:secret@tcp(host.docker.internal:3307)/meny"
+	MySQLDSN string `yaml:"mysql_dsn"`
+	// The meny-scrape user (users.id) whose recipes and diary are used.
+	UserID int `yaml:"user_id"`
 }
 
 // Recipes are recipe websites to read (schema.org Recipe pages listed in
@@ -198,6 +209,9 @@ func (c Config) Validate() error {
 		if r.Name == "" || !strings.HasPrefix(r.Sitemap, "http") {
 			errs = append(errs, errors.New("recipes.sources: each needs a name and a sitemap URL"))
 		}
+	}
+	if c.Nutrition.MySQLDSN != "" && c.Nutrition.UserID <= 0 {
+		errs = append(errs, errors.New("nutrition.user_id is required with nutrition.mysql_dsn"))
 	}
 	if len(c.Recipes.Sources) > 0 && c.Recipes.Every < time.Hour {
 		errs = append(errs, errors.New("recipes.every must be at least 1h"))

@@ -49,3 +49,10 @@ recipes:
   sources:
     - name: Det glade kjøkken
       sitemap: https://detgladekjokken.no/sitemap_index.xml
+
+# Calorie tracking and nutrition from the meny-scrape database (MySQL on
+# the host's port 3307). Recipes and the food diary are kept there, so the
+# meny website shows the same. Off when MENY_MYSQL_DSN is empty.
+nutrition:
+  mysql_dsn: "${MENY_MYSQL_DSN}"
+  user_id: 1

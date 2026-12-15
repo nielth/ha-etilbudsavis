@@ -6,8 +6,11 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +42,7 @@ Workflow tips:
 - When the user says they bought, used or have something, update stock: add_stock for something bought (more than before), set_stock when they say how much they have now ("I only have 6", "there are 2 left"), use_stock for something used. People name things loosely: match what they say to an existing item (get_inventory, list_products) and use its name; the same thing in other words or another word order is the same item, not a new one. Anything can be stocked; items that are not tracked are kept pantry-only (watch false) until the user asks to track them.
 - add_to_shopping_list returns this week's offers for the item (on_sale_now). Always tell the user whether it is on sale and the best unit price and store; for untracked items the offers come from a text search, so leave out ones that are clearly something else (for "løk": hvitløk, løkringer). Do not create a tracked product (save_product) unless the user asks to track it.
 - Respect preferences (allergies, dislikes) when suggesting recipes or products.
-- Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit. Recipe websites listed in search_web_recipes are stored here: use these tools, not a web search.
+- Recipe websites: "a recipe from Det glade kjøkken with søtpotet and fløte" -> search_web_recipes(have, source), then get_web_recipe for the one the user picks. Also use it when the user's own recipes do not fit. Recipe websites listed in search_web_recipes are stored here: use these tools, not a web search. In a chat (not by voice), list recipes with images true so the user sees the dishes.
 - Showing a recipe in a chat: a heading with the name, servings and time; the ingredients as a bulleted list, one per line with the amount first ("400 g kjøttdeig"); the steps as a numbered list; then the source link. Mark ingredients the user said they have or that are in stock, and ones that are on sale. (By voice, read ingredients first, then the steps a few at a time.)
 - Recipes: "I have X and Y, what can I make?" -> suggest_recipes with have=[X, Y] first; if no saved recipe fits, or the user wants something new, meal_ideas and invent a dish from what the household usually eats (never around food they do not buy just because it is on sale). Offer to save it with save_recipe. "What can I make?" without foods -> suggest_recipes (stock, deals, expiring).
 - Quantities: g, kg, ml, dl, l, stk, pk, ss, ts.`
@@ -56,13 +59,19 @@ func languageNote() string {
 // New builds the MCP server.
 func New(a *app.App, version string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "ha-etilbudsavis", Title: "Etilbudsavis: grocery prices & pantry", Version: version},
-		&mcp.ServerOptions{Instructions: instructions + languageNote()})
+		&mcp.ServerOptions{Instructions: instructions + nutritionNote(a) + languageNote()})
 	h := &handlers{a: a}
 	h.register(s)
 	return s
 }
 
 type handlers struct{ a *app.App }
+
+// withImages is a tool result with pictures the client can show.
+type withImages struct {
+	Data   any
+	Images []mcp.Content
+}
 
 func add[In any](s *mcp.Server, name, desc string, readOnly bool, fn func(context.Context, In) (any, error)) {
 	t := &mcp.Tool{Name: name, Description: desc}
@@ -73,6 +82,17 @@ func add[In any](s *mcp.Server, name, desc string, readOnly bool, fn func(contex
 		out, err := fn(ctx, in)
 		if err != nil {
 			return nil, nil, err
+		}
+		if wi, ok := out.(withImages); ok {
+			// Pictures next to the JSON, which the SDK leaves out when
+			// Content is set.
+			text, err := json.Marshal(wi.Data)
+			if err != nil {
+				return nil, nil, err
+			}
+			res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}
+			res.Content = append(res.Content, wi.Images...)
+			return res, wi.Data, nil
 		}
 		return nil, out, nil
 	})
@@ -187,6 +207,11 @@ type webSearchIn struct {
 	Query  string   `json:"query,omitempty" jsonschema:"words that must appear (name, category, keywords or ingredients), e.g. 'suppe' or 'middag'"`
 	Source string   `json:"source,omitempty" jsonschema:"one website by name, e.g. 'Det glade kjøkken'; empty for all"`
 	Limit  int      `json:"limit,omitempty" jsonschema:"max results, default 8"`
+	Images bool     `json:"images,omitempty" jsonschema:"also return a picture of each dish (up to 6) to show the user"`
+	// Nutrition per portion (worked out from the shop's data).
+	MaxKcal    float64 `json:"max_kcal,omitempty" jsonschema:"at most this many kcal per portion"`
+	MinProtein float64 `json:"min_protein_g,omitempty" jsonschema:"at least this many grams of protein per portion"`
+	Sort       string  `json:"sort,omitempty" jsonschema:"order by nutrition per portion: protein (most first), kcal (fewest first), protein_per_kcal (leanest protein first) or fiber (most first)"`
 }
 
 type webRecipeRef struct {
@@ -264,7 +289,7 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "delete_recipe", "Delete a recipe.", false, h.deleteRecipe)
 	add(s, "suggest_recipes", "What to cook from the saved recipes: ranks them by stock, food the user says they have (have), deals, expiring food, rating and variety. Respects allergies/dislikes.", true, h.suggestRecipes)
 	add(s, "meal_ideas", "Everything needed to invent a NEW dish the household would eat: usual ingredients (from their recipes, products and likes), dislikes/allergies/diets, what is in stock or expiring, and this week's offers on food they buy. Use it for ideas beyond the saved recipes; save one with save_recipe if the user wants to keep it.", true, h.mealIdeas)
-	add(s, "search_web_recipes", "Search recipes collected from recipe websites (not the user's own): by food they have and/or words. Leaves out recipes with disliked or allergy foods. Without arguments: which websites and how many recipes.", true, h.searchWebRecipes)
+	add(s, "search_web_recipes", "Search recipes collected from recipe websites (not the user's own): by food they have and/or words. Leaves out recipes with disliked or allergy foods. Each result has a picture url (image); in a chat, set images true to get the pictures to show the user. Without arguments: which websites and how many recipes.", true, h.searchWebRecipes)
 	add(s, "get_web_recipe", "A recipe from a recipe website: ingredients, steps, time, servings, link. Show the ingredients as a list with amounts and the steps numbered. To keep it, save_recipe with its ingredients and source = its url.", true, h.getWebRecipe)
 	add(s, "cook_recipe", "Mark a recipe cooked: removes its ingredients from stock.", false, h.cookRecipe)
 
@@ -277,6 +302,8 @@ func (h *handlers) register(s *mcp.Server) {
 	add(s, "get_preferences", "Likes, dislikes, allergies, diets, favourite stores, notes.", true, h.getPreferences)
 	add(s, "set_preference", "Remember a preference (like, dislike, allergy, diet, store, note).", false, h.setPreference)
 	add(s, "remove_preference", "Forget a preference.", false, h.removePreference)
+
+	h.registerNutrition(s)
 }
 
 // --- handlers --------------------------------------------------------------
@@ -1261,7 +1288,11 @@ func (h *handlers) searchWebRecipes(ctx context.Context, in webSearchIn) (any, e
 		}
 		sources = append(sources, m)
 	}
-	if len(in.Have) == 0 && strings.TrimSpace(in.Query) == "" {
+	byNutrition := in.MaxKcal > 0 || in.MinProtein > 0 || in.Sort != ""
+	if len(in.Have) == 0 && strings.TrimSpace(in.Query) == "" && !byNutrition {
+		if done, todo, err := h.a.Store.CountWebNutrition(ctx); err == nil && h.a.Nutrition != nil {
+			return map[string]any{"sources": sources, "nutrition": map[string]int{"worked_out": done, "left": todo}}, nil
+		}
 		return map[string]any{"sources": sources}, nil
 	}
 	source := in.Source
@@ -1292,7 +1323,19 @@ func (h *handlers) searchWebRecipes(ctx context.Context, in webSearchIn) (any, e
 	if limit <= 0 || limit > 30 {
 		limit = 8
 	}
-	hits := webrecipes.Search(all, in.Have, in.Query, avoid, limit)
+	nut, err := h.a.Store.WebNutritionAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var hits []webrecipes.Hit
+	var unknown int
+	if byNutrition {
+		if hits, unknown, err = filterByNutrition(webrecipes.Search(all, in.Have, in.Query, avoid, 0), nut, in, limit); err != nil {
+			return nil, err
+		}
+	} else {
+		hits = webrecipes.Search(all, in.Have, in.Query, avoid, limit)
+	}
 	out := []map[string]any{}
 	for _, hit := range hits {
 		r := hit.Recipe
@@ -1306,9 +1349,32 @@ func (h *handlers) searchWebRecipes(ctx context.Context, in webSearchIn) (any, e
 		if r.Category != "" {
 			m["category"] = r.Category
 		}
+		if r.Image != "" {
+			m["image"] = r.Image
+		}
+		if n, ok := nut[r.URL]; ok {
+			m["per_portion"] = roundNutrients(n.PerServing())
+			m["servings"] = n.Servings
+		}
 		out = append(out, m)
 	}
-	return map[string]any{"count": len(out), "results": out, "searched": len(all), "sources": sources}, nil
+	res := map[string]any{"count": len(out), "results": out, "searched": len(all), "sources": sources}
+	if unknown > 0 {
+		res["nutrition_not_worked_out_yet"] = unknown
+	}
+	if !in.Images {
+		return res, nil
+	}
+	var pics []mcp.Content
+	for _, hit := range hits {
+		if len(pics) == maxPictures {
+			break
+		}
+		if img, mime, err := h.picture(ctx, hit.Recipe.Image); err == nil {
+			pics = append(pics, &mcp.TextContent{Text: hit.Recipe.Name + ":"}, &mcp.ImageContent{Data: img, MIMEType: mime})
+		}
+	}
+	return withImages{Data: res, Images: pics}, nil
 }
 
 func (h *handlers) getWebRecipe(ctx context.Context, in webRecipeRef) (any, error) {
@@ -1316,7 +1382,23 @@ func (h *handlers) getWebRecipe(ctx context.Context, in webRecipeRef) (any, erro
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, fmt.Errorf("no web recipe %q; use search_web_recipes", in.Recipe)
 	}
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	if n, err := h.a.Store.WebNutrition(ctx, r.URL); err == nil && n.Error == "" {
+		out["nutrition"] = nutritionView(n)
+	} else if h.a.Nutrition != nil {
+		out["nutrition"] = "not worked out yet"
+	}
+	return out, nil
 }
 
 var asciiFold = strings.NewReplacer("ø", "o", "æ", "ae", "å", "a", " ", "")
@@ -1325,4 +1407,40 @@ var asciiFold = strings.NewReplacer("ø", "o", "æ", "ae", "å", "a", " ", "")
 // "detgladekjokken.no" match (the caller checks containment both ways).
 func siteKey(s string) string {
 	return asciiFold.Replace(match.Normalize(s))
+}
+
+const (
+	maxPictures   = 6
+	maxPictureLen = 800 << 10
+)
+
+var pictureClient = &http.Client{Timeout: 10 * time.Second}
+
+// picture downloads a recipe picture. Too large or not an image: an error.
+func (h *handlers) picture(ctx context.Context, url string) ([]byte, string, error) {
+	if url == "" {
+		return nil, "", errors.New("no picture")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", "ha-etilbudsavis/1.0 (personal recipe collection)")
+	resp, err := pictureClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	mime := strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(mime, "image/") {
+		return nil, "", fmt.Errorf("picture: %s %s", resp.Status, mime)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPictureLen+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(b) > maxPictureLen {
+		return nil, "", errors.New("picture too large")
+	}
+	return b, mime, nil
 }

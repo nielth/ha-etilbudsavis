@@ -3,14 +3,16 @@ module ha-etilbudsavis
 go 1.27.5
 
 require (
+	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
 	github.com/eclipse/paho.mqtt.golang v1.5.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0 // indirect
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect

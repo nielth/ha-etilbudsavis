@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -28,8 +30,17 @@ func session(t *testing.T) *mcp.ClientSession {
 
 func sessionApp(t *testing.T) (*mcp.ClientSession, *app.App) {
 	t.Helper()
+	return sessionAppWith(t, nil)
+}
+
+// sessionAppWith is sessionApp with config changes (nil: none).
+func sessionAppWith(t *testing.T, change func(*config.Config)) (*mcp.ClientSession, *app.App) {
+	t.Helper()
 	cfg := config.Default()
 	cfg.Database = ":memory:"
+	if change != nil {
+		change(&cfg)
+	}
 	a, err := app.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -283,5 +294,45 @@ func TestWebRecipes(t *testing.T) {
 	r := call(t, cs, "get_web_recipe", map[string]any{"recipe": "https://dgk/a"})
 	if r["name"] != "Søtpotetsuppe" || len(r["ingredients"].([]any)) != 2 {
 		t.Errorf("get %v", r)
+	}
+}
+
+func TestWebRecipePictures(t *testing.T) {
+	cs, a := sessionApp(t)
+	pic := []byte("\x89PNG\r\n\x1a\nfake")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/a.png" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(pic)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	for _, r := range []store.WebRecipe{
+		{URL: "https://dgk/a", Name: "Søtpotetsuppe", Image: srv.URL + "/a.png", Ingredients: []string{"søtpotet"}},
+		{URL: "https://dgk/b", Name: "Søtpotetmos", Image: srv.URL + "/missing.png", Ingredients: []string{"søtpotet"}},
+	} {
+		r.Source, r.IsRecipe, r.FetchedAt = "Det glade kjøkken", true, time.Now()
+		if err := a.Store.SaveWebRecipe(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without images: only the urls.
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "search_web_recipes", Arguments: map[string]any{"have": []string{"søtpotet"}}})
+	if err != nil || len(res.Content) != 1 || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, srv.URL+"/a.png") {
+		t.Fatalf("no images: %v %+v", err, res)
+	}
+	// With images: the JSON, then name and picture; a missing one is skipped.
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "search_web_recipes", Arguments: map[string]any{"have": []string{"søtpotet"}, "images": true}})
+	if err != nil || res.IsError || len(res.Content) != 3 {
+		t.Fatalf("images: %v %+v", err, res)
+	}
+	if txt := res.Content[1].(*mcp.TextContent).Text; txt != "Søtpotetsuppe:" {
+		t.Errorf("label %q", txt)
+	}
+	if img := res.Content[2].(*mcp.ImageContent); img.MIMEType != "image/png" || string(img.Data) != string(pic) {
+		t.Errorf("image %+v", img)
 	}
 }

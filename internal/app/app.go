@@ -15,26 +15,32 @@ import (
 	"ha-etilbudsavis/internal/ha"
 	"ha-etilbudsavis/internal/i18n"
 	"ha-etilbudsavis/internal/ingest"
+	"ha-etilbudsavis/internal/meny"
 	"ha-etilbudsavis/internal/pantry"
 	"ha-etilbudsavis/internal/store"
 	"ha-etilbudsavis/internal/tjek"
+	"ha-etilbudsavis/internal/webnutrition"
 	"ha-etilbudsavis/internal/webrecipes"
 )
 
 type App struct {
-	Cfg      config.Config
-	Store    *store.Store
-	Client   *tjek.Client
-	Syncer   *ingest.Syncer
-	Deals    *deals.Engine
-	Pantry   *pantry.Service
-	Checker  *aicheck.Checker // nil without an Anthropic API key
-	Recipes  *webrecipes.Crawler
-	MQTT     *ha.Publisher // nil when MQTT is not configured
-	REST     *ha.REST      // nil when HA is not configured
-	Todo     *ha.TodoSync  // nil when HA is not configured
-	Notifier *ha.Notifier  // nil when HA is not configured
-	Log      *slog.Logger
+	Cfg     config.Config
+	Store   *store.Store
+	Client  *tjek.Client
+	Syncer  *ingest.Syncer
+	Deals   *deals.Engine
+	Pantry  *pantry.Service
+	Checker *aicheck.Checker // nil without an Anthropic API key
+	Recipes *webrecipes.Crawler
+	Meny    *meny.Client // nil without nutrition.mysql_dsn
+	// Nutrition works out recipe-website recipes' nutrition; nil without
+	// Meny or Claude.
+	Nutrition *webnutrition.Analyzer
+	MQTT      *ha.Publisher // nil when MQTT is not configured
+	REST      *ha.REST      // nil when HA is not configured
+	Todo      *ha.TodoSync  // nil when HA is not configured
+	Notifier  *ha.Notifier  // nil when HA is not configured
+	Log       *slog.Logger
 
 	changed chan struct{}
 	syncMu  sync.Mutex
@@ -66,6 +72,16 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 		a.Checker = aicheck.New(st, cfg.AI.APIKey, cfg.AI.Model, log.With("part", "aicheck"))
 	}
 	a.Recipes = webrecipes.New(st, log.With("part", "recipes"))
+	if cfg.Nutrition.MySQLDSN != "" {
+		if a.Meny, err = meny.New(cfg.Nutrition.MySQLDSN, cfg.Nutrition.UserID); err != nil {
+			st.Close()
+			return nil, err
+		}
+		if a.Checker != nil {
+			a.Nutrition = &webnutrition.Analyzer{Store: st, Foods: a.Meny, AI: a.Checker, Model: a.Checker.Model,
+				Log: log.With("part", "nutrition")}
+		}
+	}
 	if cfg.HA.URL != "" {
 		a.REST = ha.NewREST(cfg.HA.URL, cfg.HA.Token)
 		if cfg.HA.TodoEntity != "" {
@@ -79,6 +95,9 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 }
 
 func (a *App) Close() {
+	if a.Meny != nil {
+		a.Meny.Close()
+	}
 	if a.MQTT != nil {
 		a.MQTT.Close()
 	}
@@ -202,9 +221,19 @@ func (a *App) SyncNow(ctx context.Context) (store.SyncRun, error) {
 // Run blocks until ctx is cancelled.
 func (a *App) Run(ctx context.Context) {
 	var wg sync.WaitGroup
+	if a.Meny != nil {
+		if err := a.Meny.Ping(ctx); err != nil {
+			a.Log.Error("nutrition: cannot reach the meny database; calorie tools will fail until it can", "err", err)
+		} else {
+			a.Log.Info("nutrition: meny database connected", "user", a.Cfg.Nutrition.UserID)
+		}
+	}
 	loops := []func(context.Context){a.syncLoop, a.refreshLoop, a.dailyLoop, a.weeklyLoop, a.recipesLoop}
 	if a.Todo != nil {
 		loops = append(loops, a.todoLoop)
+	}
+	if a.Nutrition != nil {
+		loops = append(loops, a.nutritionLoop)
 	}
 	for _, l := range loops {
 		wg.Add(1)
@@ -429,6 +458,33 @@ func (a *App) recipesLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(next):
+		}
+	}
+}
+
+// nutritionLoop works out the nutrition of recipe-website recipes in the
+// background: a batch at a time while there are new ones, then hourly to
+// pick up recipes found by the weekly crawl.
+func (a *App) nutritionLoop(ctx context.Context) {
+	const batch = 10
+	for {
+		wait := time.Hour
+		n, err := a.Nutrition.Run(ctx, batch)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			a.Log.Warn("recipe nutrition", "err", err)
+			wait = 10 * time.Minute
+		case n > 0:
+			done, todo, _ := a.Store.CountWebNutrition(ctx)
+			a.Log.Info("recipe nutrition", "worked_out", done, "left", todo)
+			wait = 2 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
 		}
 	}
 }
