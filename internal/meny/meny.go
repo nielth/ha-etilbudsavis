@@ -70,8 +70,11 @@ type Food struct {
 	WeightG  float64 `json:"weight_g,omitempty"` // package weight; one piece for loose produce
 	Per100   Macros  `json:"per_100g"`
 	Custom   bool    `json:"custom,omitempty"` // the user's own food
-	search   string  // normalized title + subtitle
-	title    string  // normalized title
+	// NotListed names the nutrients the shop does not list (counted as 0):
+	// "protein_g", "fat_g", "carbs_g", "fiber_g".
+	NotListed []string `json:"not_listed,omitempty"`
+	search    string   // normalized title + subtitle
+	title     string   // normalized title
 }
 
 // Name is the title with the subtitle: "Gul løk (Pr stk, First price)".
@@ -217,7 +220,10 @@ func (c *Client) Foods(ctx context.Context) ([]Food, error) {
 	rows, err := c.DB.QueryContext(ctx, `
 		SELECT p.doc_id, COALESCE(p.title,''), COALESCE(p.subtitle,''), COALESCE(p.category_name,''), COALESCE(p.weight_kg,0),
 			COALESCE(o.calories_kcal, p.calories_kcal), COALESCE(o.protein_g, p.protein_g, 0), COALESCE(o.fat_g, p.fat_g, 0),
-			COALESCE(o.carbs_g, p.carbs_g, 0), COALESCE(o.fiber_g, p.fiber_g, 0)
+			COALESCE(o.carbs_g, p.carbs_g, 0), COALESCE(o.fiber_g, p.fiber_g, 0),
+			CONCAT_WS(',', IF(COALESCE(o.protein_g, p.protein_g) IS NULL, 'protein_g', NULL),
+				IF(COALESCE(o.fat_g, p.fat_g) IS NULL, 'fat_g', NULL), IF(COALESCE(o.carbs_g, p.carbs_g) IS NULL, 'carbs_g', NULL),
+				IF(COALESCE(o.fiber_g, p.fiber_g) IS NULL, 'fiber_g', NULL))
 		FROM products p
 		LEFT JOIN user_product_overrides o ON o.doc_id = p.doc_id AND o.user_id = ?
 		WHERE p.is_active = 1 AND p.is_hidden = 0 AND COALESCE(o.calories_kcal, p.calories_kcal) IS NOT NULL`, c.UserID)
@@ -228,12 +234,16 @@ func (c *Client) Foods(ctx context.Context) ([]Food, error) {
 	for rows.Next() {
 		var f Food
 		var kg float64
+		var notListed string
 		if err := rows.Scan(&f.DocID, &f.Title, &f.Subtitle, &f.Category, &kg,
-			&f.Per100.Kcal, &f.Per100.Protein, &f.Per100.Fat, &f.Per100.Carbs, &f.Per100.Fiber); err != nil {
+			&f.Per100.Kcal, &f.Per100.Protein, &f.Per100.Fat, &f.Per100.Carbs, &f.Per100.Fiber, &notListed); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		f.WeightG = kg * 1000
+		if notListed != "" {
+			f.NotListed = strings.Split(notListed, ",")
+		}
 		foods = append(foods, f)
 	}
 	rows.Close()
@@ -256,7 +266,9 @@ func (c *Client) Foods(ctx context.Context) ([]Food, error) {
 func (c *Client) customFoods(ctx context.Context) ([]Food, error) {
 	rows, err := c.DB.QueryContext(ctx, `
 		SELECT id, name, COALESCE(subtitle,''), COALESCE(calories_kcal,0), COALESCE(protein_g,0), COALESCE(fat_g,0),
-			COALESCE(carbs_g,0), COALESCE(fiber_g,0)
+			COALESCE(carbs_g,0), COALESCE(fiber_g,0),
+			CONCAT_WS(',', IF(protein_g IS NULL, 'protein_g', NULL), IF(fat_g IS NULL, 'fat_g', NULL),
+				IF(carbs_g IS NULL, 'carbs_g', NULL), IF(fiber_g IS NULL, 'fiber_g', NULL))
 		FROM user_products WHERE user_id = ?`, c.UserID)
 	if err != nil {
 		return nil, err
@@ -266,9 +278,13 @@ func (c *Client) customFoods(ctx context.Context) ([]Food, error) {
 	for rows.Next() {
 		var f Food
 		var id int64
+		var notListed string
 		if err := rows.Scan(&id, &f.Title, &f.Subtitle, &f.Per100.Kcal, &f.Per100.Protein, &f.Per100.Fat,
-			&f.Per100.Carbs, &f.Per100.Fiber); err != nil {
+			&f.Per100.Carbs, &f.Per100.Fiber, &notListed); err != nil {
 			return nil, err
+		}
+		if notListed != "" {
+			f.NotListed = strings.Split(notListed, ",")
 		}
 		f.DocID, f.Custom = customPrefix+strconv.FormatInt(id, 10), true
 		out = append(out, f)
@@ -605,8 +621,14 @@ func (c *Client) UpdateRecipe(ctx context.Context, id int, name string, portions
 }
 
 // DeleteRecipe deletes a recipe and its ingredients. Diary entries made
-// from it stay.
+// from it stay, with their name and nutrition, no longer linked to it.
 func (c *Client) DeleteRecipe(ctx context.Context, id int) error {
+	if err := c.own(ctx, id); err != nil {
+		return err
+	}
+	if _, err := c.DB.ExecContext(ctx, `UPDATE diet_entries SET recipe_id = NULL WHERE recipe_id = ? AND user_id = ?`, id, c.UserID); err != nil {
+		return err
+	}
 	res, err := c.DB.ExecContext(ctx, `DELETE FROM recipes WHERE id = ? AND user_id = ?`, id, c.UserID)
 	if err != nil {
 		return err
@@ -755,8 +777,10 @@ func (c *Client) Day(ctx context.Context, date string) ([]Entry, Macros, int, er
 	return entries, sum, goal, rows.Err()
 }
 
-// LogRecipe writes portions of a recipe to the diary.
-func (c *Client) LogRecipe(ctx context.Context, date string, r Recipe, portions float64) (Entry, error) {
+// LogRecipe writes portions of a recipe to the diary. A one-off meal (a
+// breakfast put together once) is written on its own, named with its
+// ingredients, so the recipe can be deleted afterwards.
+func (c *Client) LogRecipe(ctx context.Context, date string, r Recipe, portions float64, oneOff bool) (Entry, error) {
 	if portions <= 0 {
 		return Entry{}, errors.New("portions must be positive")
 	}
@@ -765,16 +789,41 @@ func (c *Client) LogRecipe(ctx context.Context, date string, r Recipe, portions 
 		per = 1
 	}
 	e := Entry{Date: date, Source: "recipe", RecipeID: r.ID, Label: r.Name, Amount: portions, Macros: r.Total().Scale(portions / per)}
+	var recipeID any = r.ID
+	if oneOff {
+		recipeID, e.RecipeID, e.Label = nil, 0, mealLabel(r)
+	}
 	res, err := c.DB.ExecContext(ctx, `
 		INSERT INTO diet_entries (user_id, entry_date, source, recipe_id, label, amount, calories_kcal, protein_g, fat_g, carbs_g, fiber_g)
 		VALUES (?, ?, 'recipe', ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.UserID, date, r.ID, r.Name, portions, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber)
+		c.UserID, date, recipeID, e.Label, portions, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber)
 	if err != nil {
 		return Entry{}, err
 	}
 	id, err := res.LastInsertId()
 	e.ID = int(id)
 	return e, err
+}
+
+// mealLabel is "Frokost: Havregryn, Lettmelk, Banan", at most 255 letters
+// (the diary's label).
+func mealLabel(r Recipe) string {
+	var names []string
+	for _, it := range r.Items {
+		n := it.Name
+		if f := strings.Fields(n); len(f) > 3 {
+			n = strings.Join(f[:3], " ")
+		}
+		names = append(names, n)
+	}
+	label := r.Name
+	if len(names) > 0 {
+		label += ": " + strings.Join(names, ", ")
+	}
+	if rs := []rune(label); len(rs) > 255 {
+		label = string(rs[:254]) + "…"
+	}
+	return label
 }
 
 // LogFood writes grams of a food to the diary.
@@ -805,4 +854,170 @@ func (c *Client) DeleteEntry(ctx context.Context, id int) error {
 		return fmt.Errorf("diary entry %d: %w", id, ErrNotFound)
 	}
 	return nil
+}
+
+// --- nutrition fixes -------------------------------------------------------
+
+// Nutrients are values per 100 g to set; nil leaves one as it is.
+type Nutrients struct {
+	Kcal    *float64 `json:"kcal,omitempty"`
+	Protein *float64 `json:"protein_g,omitempty"`
+	Fat     *float64 `json:"fat_g,omitempty"`
+	Carbs   *float64 `json:"carbs_g,omitempty"`
+	Fiber   *float64 `json:"fiber_g,omitempty"`
+}
+
+// fields pairs each column with its value and the Macros field it changes.
+func (n Nutrients) fields() []nutrientField {
+	all := []nutrientField{
+		{"calories_kcal", n.Kcal, func(m *Macros) *float64 { return &m.Kcal }},
+		{"protein_g", n.Protein, func(m *Macros) *float64 { return &m.Protein }},
+		{"fat_g", n.Fat, func(m *Macros) *float64 { return &m.Fat }},
+		{"carbs_g", n.Carbs, func(m *Macros) *float64 { return &m.Carbs }},
+		{"fiber_g", n.Fiber, func(m *Macros) *float64 { return &m.Fiber }},
+	}
+	var out []nutrientField
+	for _, f := range all {
+		if f.value != nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+type nutrientField struct {
+	column string
+	value  *float64
+	of     func(*Macros) *float64
+}
+
+// Fixed is what SetNutrition changed besides the food itself.
+type Fixed struct {
+	Food           Food `json:"food"`
+	RecipeItems    int  `json:"recipe_ingredients_updated"`
+	DiaryEntries   int  `json:"diary_entries_updated"`
+	DiaryDaysCount int  `json:"diary_days_back"`
+}
+
+// fixDays is how far back diary entries get a fixed value.
+const fixDays = 7
+
+// SetNutrition corrects a food's nutrition per 100 g for this user, for a
+// value the shop leaves out or gets wrong (no fiber listed for onions). It
+// is stored as the user's override in meny-scrape (the user's own foods
+// are changed directly), which the daily product scrape does not touch.
+// The ingredients made from the food in the user's recipes, and the diary
+// of the last week, get the new value too.
+func (c *Client) SetNutrition(ctx context.Context, f Food, n Nutrients) (Fixed, error) {
+	fields := n.fields()
+	if len(fields) == 0 {
+		return Fixed{}, errors.New("no nutrient given")
+	}
+	for _, fl := range fields {
+		if *fl.value < 0 || (*fl.value > 100 && fl.column != "calories_kcal") || *fl.value > 900 {
+			return Fixed{}, fmt.Errorf("%s %v per 100 g is not possible", fl.column, *fl.value)
+		}
+	}
+	recipes, err := c.Recipes(ctx)
+	if err != nil {
+		return Fixed{}, err
+	}
+	tx, err := c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Fixed{}, err
+	}
+	defer tx.Rollback()
+
+	var sets []string
+	var args []any
+	if f.Custom {
+		for _, fl := range fields {
+			sets = append(sets, fl.column+" = ?")
+			args = append(args, *fl.value)
+		}
+		args = append(args, strings.TrimPrefix(f.DocID, customPrefix), c.UserID)
+		if _, err := tx.ExecContext(ctx, `UPDATE user_products SET `+strings.Join(sets, ", ")+` WHERE id = ? AND user_id = ?`, args...); err != nil {
+			return Fixed{}, err
+		}
+	} else {
+		// Only the given values; the others stay NULL, so the shop's
+		// values keep counting (and keep updating) for them.
+		cols := []string{"user_id", "doc_id"}
+		marks := []string{"?", "?"}
+		args = []any{c.UserID, f.DocID}
+		for _, fl := range fields {
+			cols = append(cols, fl.column)
+			marks = append(marks, "?")
+			args = append(args, *fl.value)
+			sets = append(sets, fl.column+" = VALUES("+fl.column+")")
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO user_product_overrides (`+strings.Join(cols, ", ")+`) VALUES (`+
+			strings.Join(marks, ", ")+`) ON DUPLICATE KEY UPDATE `+strings.Join(sets, ", "), args...); err != nil {
+			return Fixed{}, err
+		}
+	}
+
+	out := Fixed{DiaryDaysCount: fixDays}
+	since := time.Now().AddDate(0, 0, -fixDays).Format("2006-01-02")
+	for _, r := range recipes {
+		per := r.Portions
+		if per <= 0 {
+			per = 1
+		}
+		for _, it := range r.Items {
+			if it.DocID != f.DocID {
+				continue
+			}
+			// The recipe's diary entries get the difference this
+			// ingredient makes per portion.
+			var diff Macros
+			newPer100 := it.Per100
+			var sets []string
+			var args []any
+			for _, fl := range fields {
+				*fl.of(&diff) = (*fl.value - *fl.of(&it.Per100)) * it.Grams / 100 / per
+				*fl.of(&newPer100) = *fl.value
+				sets = append(sets, fl.column+" = ?")
+				args = append(args, *fl.value)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE recipe_items SET `+strings.Join(sets, ", ")+` WHERE id = ?`,
+				append(args, it.ID)...); err != nil {
+				return Fixed{}, err
+			}
+			out.RecipeItems++
+			sets, args = nil, nil
+			for _, fl := range fields {
+				sets = append(sets, fl.column+" = GREATEST(0, "+fl.column+" + amount * ?)")
+				args = append(args, *fl.of(&diff))
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE diet_entries SET `+strings.Join(sets, ", ")+`
+				WHERE user_id = ? AND source = 'recipe' AND recipe_id = ? AND entry_date >= ?`,
+				append(args, c.UserID, r.ID, since)...)
+			if err != nil {
+				return Fixed{}, err
+			}
+			n, _ := res.RowsAffected()
+			out.DiaryEntries += int(n)
+		}
+	}
+	// The food logged on its own: amount is grams.
+	sets, args = nil, nil
+	for _, fl := range fields {
+		sets = append(sets, fl.column+" = amount * ? / 100")
+		args = append(args, *fl.value)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE diet_entries SET `+strings.Join(sets, ", ")+`
+		WHERE user_id = ? AND source = 'product' AND doc_id = ? AND entry_date >= ?`,
+		append(args, c.UserID, f.DocID, since)...)
+	if err != nil {
+		return Fixed{}, err
+	}
+	n2, _ := res.RowsAffected()
+	out.DiaryEntries += int(n2)
+	if err := tx.Commit(); err != nil {
+		return Fixed{}, err
+	}
+	c.forget()
+	out.Food, err = c.Food(ctx, f.DocID)
+	return out, err
 }

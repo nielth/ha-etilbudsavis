@@ -1,0 +1,26 @@
+{{define "title"}}{{t "My recipes"}} · Kjøkkenhjelp{{end}}
+{{template "head" .}}
+<h1>{{t "My recipes"}}</h1>
+<p class="muted">{{t "Your calorie-tracked recipes (also on the Meny website). Add a photo from your phone here."}}</p>
+{{if .Error}}<div class="card">{{.Error}}</div>{{end}}
+{{range .Recipes}}
+<div class="card tracked" id="r{{.ID}}">
+  {{if .HasPhoto}}<img src="/tracked/{{.ID}}/photo?v={{.Version}}" alt="{{.Name}}" loading="lazy">{{end}}
+  <div>
+    <h2>{{.Name}}</h2>
+    <p class="muted">{{.Portions}} {{t "portions"}} · {{t "per portion"}}: {{.Kcal}} kcal, {{.Protein}} g protein, {{.Fiber}} g {{t "fiber"}}</p>
+    <form method="post" action="/tracked/{{.ID}}/photo" enctype="multipart/form-data">
+      <input type="file" name="photo" accept="image/jpeg,image/png" required>
+      <button type="submit">{{if .HasPhoto}}{{t "Change photo"}}{{else}}{{t "Add photo"}}{{end}}</button>
+    </form>
+    {{if .HasPhoto}}<form method="post" action="/tracked/{{.ID}}/photo/delete"><button type="submit">{{t "Remove photo"}}</button></form>{{end}}
+  </div>
+</div>
+{{else}}<div class="card empty">{{t "No calorie-tracked recipes yet. Tell Claude what you cook and it tracks it."}}</div>{{end}}
+<style>
+.tracked { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.tracked img { width: 220px; max-width: 100%; border-radius: 8px; }
+.tracked h2 { margin: 0 0 4px; }
+.tracked form { display: inline-block; margin: 6px 8px 0 0; }
+</style>
+{{template "foot" .}}

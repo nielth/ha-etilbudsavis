@@ -61,6 +61,8 @@ func (a *fakeAI) MatchFoods(_ context.Context, qs []aicheck.FoodQuery) ([]aichec
 			out = append(out, aicheck.FoodChoice{Choice: 1})
 		case len(q.Candidates) == 0:
 			out = append(out, aicheck.FoodChoice{Choice: -1, Estimate: store.Nutrients{Kcal: 880, Fat: 99}})
+		case q.Candidates[0].FiberNotListed:
+			out = append(out, aicheck.FoodChoice{Choice: 0, Fiber: 3.3}) // the shop lists no fiber
 		default:
 			out = append(out, aicheck.FoodChoice{Choice: 0})
 		}
@@ -86,7 +88,7 @@ func setup(t *testing.T) (*Analyzer, *fakeAI) {
 	foods := fakeFoods{
 		"søtpotet":  {{DocID: "sp", Title: "Søtpotet", Per100: meny.Macros{Kcal: 80, Protein: 1.4, Carbs: 17, Fiber: 3}}},
 		"kremfløte": {{DocID: "fl-laktosefri", Title: "Kremfløte laktosefri", Per100: meny.Macros{Kcal: 376}}, {DocID: "fl", Title: "Kremfløte 37%", Per100: meny.Macros{Kcal: 350, Fat: 37, Protein: 2}}},
-		"persille":  {{DocID: "pers", Title: "Persille", Per100: meny.Macros{Kcal: 40}}},
+		"persille":  {{DocID: "pers", Title: "Persille", Per100: meny.Macros{Kcal: 40}, NotListed: []string{"fiber_g"}}},
 	}
 	ai := &fakeAI{}
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
@@ -192,5 +194,27 @@ func TestServings(t *testing.T) {
 		if got := servings(c.text, c.claude); got != c.want {
 			t.Errorf("%q %v: %v", c.text, c.claude, got)
 		}
+	}
+}
+
+// Parsley's fiber is not listed in the shop: Claude's value counts, marked.
+func TestMissingFiberFilled(t *testing.T) {
+	a, _ := setup(t)
+	ctx := context.Background()
+	save(t, a.Store, "u1", "Suppe", "2", "100 g kremfløte", "20 g hakket persille")
+	if _, err := a.Run(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	n, err := a.Store.WebNutrition(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cream, parsley := n.Items[0], n.Items[1]
+	if cream.FiberEstimated || !parsley.FiberEstimated || parsley.Per100.Fiber != 3.3 || math.Abs(n.Total.Fiber-0.66) > 0.001 {
+		t.Errorf("fiber %+v %+v total %v", cream, parsley, n.Total.Fiber)
+	}
+	m, _ := a.Store.FoodMatches(ctx, []string{"hakket persille"})
+	if !m["hakket persille"].FiberEstimated {
+		t.Errorf("not remembered %+v", m)
 	}
 }

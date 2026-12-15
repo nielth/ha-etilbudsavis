@@ -35,7 +35,7 @@ Kaffe             poor       159,60 kr/kg  KIWI        119,60 (Holdbart)
   **and adds it to stock**. Items you type in HA ("Melk 2 l") are imported.
 - **Home Assistant**: a device per product with price, lowest-seen, deal rating, **editable stock**,
   low-stock and best-before entities; hub sensors; buttons; events and push notifications.
-- **MCP server** (HTTP and stdio) with 32 tools (43 with calorie tracking), so you can say *"I bought 2 kg chicken"*,
+- **MCP server** (HTTP and stdio) with 32 tools (45 with calorie tracking), so you can say *"I bought 2 kg chicken"*,
   *"what's worth stocking up on this week?"*, *"add tacos for 4 to the list"*.
 - **Recipe websites**: recipes (schema.org) read from sites you list, checked weekly, searchable by
   what you have: *"a recipe from Det glade kjøkken with søtpotet and fløte"*.
@@ -249,7 +249,7 @@ Tools: `overview`, `search_offers`, `price_history`, `best_deals`, `preview_matc
 `set_preference`, `remove_preference`.
 With calorie tracking also: `search_foods`, `list_tracked_recipes`, `get_tracked_recipe`,
 `create_tracked_recipe`, `add_tracked_ingredient`, `change_tracked_ingredient`, `update_tracked_recipe`,
-`log_meal`, `log_food`, `get_diary`, `delete_diary_entry`.
+`log_meal`, `log_food`, `get_diary`, `delete_diary_entry`, `set_food_nutrition`, `set_tracked_recipe_photo`.
 
 Things to say:
 
@@ -274,6 +274,14 @@ the meny-scrape website shows the same recipes and food diary.
   the food's density), adds it to the recipe being cooked (the same food again adds to it), and takes it out
   of the pantry when it is there.
 - **Eating**: `log_meal` with portions (1, 1.5, 2) or grams of the whole pot (*"1,5 kg, I ate 400 g"*).
+  A meal put together once (a breakfast) is built the same way and logged with `one_off`: the diary keeps
+  it with its ingredients, and the recipe is removed so the recipe list stays clean.
+- **Missing nutrients**: Meny often lists no fiber (or 0) for vegetables. Foods say so (`check_nutrients`),
+  and Claude sets a typical value with `set_food_nutrition`. It is stored as your override in meny-scrape
+  (`user_product_overrides`, which the daily scrape does not touch), and your recipes and the last 7 days of
+  the diary get it too. The background recipe nutrition fills in fiber the same way.
+- **Photos**: a tracked recipe can have a photo, uploaded from your phone on the web UI's *My recipes* page,
+  taken from a link, or from the recipe website it was copied from. They are kept here, not in meny-scrape.
 - **Recipe websites**: in the background, Claude (`ai`) turns each recipe's ingredient lines into grams and
   picks the Meny product for each food (remembered per food, so each is looked up once). Search by
   `max_kcal`, `min_protein_g` and `sort`; `get_web_recipe` shows the nutrition per line. The first run over
@@ -283,17 +291,17 @@ The server needs its own MySQL user, allowed only from Docker's networks (`172.%
 it uses. Run once in the meny-scrape database (as root), with a password of your own:
 
 ```sql
-CREATE USER 'etilbudsavis'@'172.%' IDENTIFIED BY 'a-long-random-password';
-GRANT SELECT ON meny.products TO 'etilbudsavis'@'172.%';
-GRANT SELECT ON meny.user_product_overrides TO 'etilbudsavis'@'172.%';
-GRANT SELECT (id, calorie_goal) ON meny.users TO 'etilbudsavis'@'172.%';
-GRANT SELECT, INSERT, UPDATE ON meny.user_products TO 'etilbudsavis'@'172.%';
-GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipes TO 'etilbudsavis'@'172.%';
-GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipe_items TO 'etilbudsavis'@'172.%';
-GRANT SELECT, INSERT, DELETE ON meny.diet_entries TO 'etilbudsavis'@'172.%';
+CREATE USER 'kjokkenhjelp'@'172.%' IDENTIFIED BY 'a-long-random-password';
+GRANT SELECT ON meny.products TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT, INSERT, UPDATE ON meny.user_product_overrides TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT (id, calorie_goal) ON meny.users TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT, INSERT, UPDATE ON meny.user_products TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipes TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON meny.recipe_items TO 'kjokkenhjelp'@'172.%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON meny.diet_entries TO 'kjokkenhjelp'@'172.%';
 ```
 
-Then set `MENY_MYSQL_DSN=etilbudsavis:<password>@tcp(host.docker.internal:3307)/meny` in `.env`.
+Then set `MENY_MYSQL_DSN=kjokkenhjelp:<password>@tcp(host.docker.internal:3307)/meny` in `.env`.
 The tests use a MySQL of their own: `MENY_TEST_DSN='root:test@tcp(127.0.0.1:33099)/' go test ./...`
 (see `internal/meny/menytest`).
 

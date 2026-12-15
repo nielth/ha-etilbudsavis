@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -81,6 +82,19 @@ type logMealIn struct {
 	EatenGrams float64 `json:"eaten_grams,omitempty" jsonschema:"or: grams eaten (with total_grams for the whole pot)"`
 	TotalGrams float64 `json:"total_grams,omitempty" jsonschema:"weight of all the cooked food; default: the raw ingredients' weight"`
 	Date       string  `json:"date,omitempty" jsonschema:"YYYY-MM-DD; default today"`
+	OneOff     bool    `json:"one_off,omitempty" jsonschema:"a meal put together once (a breakfast, a quick lunch), not a recipe to keep: the diary keeps it with its ingredients and the recipe is deleted afterwards"`
+}
+
+// setNutritionIn corrects nutrition per 100 g; only the values given change.
+type setNutritionIn struct {
+	Food   string   `json:"food,omitempty" jsonschema:"the food, e.g. 'gul løk'"`
+	DocID  string   `json:"doc_id,omitempty" jsonschema:"the exact food (from search_foods, add_tracked_ingredient or a recipe's ingredients)"`
+	Kcal   *float64 `json:"kcal,omitempty"`
+	Prot   *float64 `json:"protein_g,omitempty"`
+	Fat    *float64 `json:"fat_g,omitempty"`
+	Carbs  *float64 `json:"carbs_g,omitempty"`
+	Fiber  *float64 `json:"fiber_g,omitempty"`
+	Source string   `json:"source,omitempty" jsonschema:"where the value comes from, e.g. 'Matvaretabellen: gul løk, rå'"`
 }
 
 type logFoodIn struct {
@@ -112,12 +126,26 @@ Calorie tracking (the user's account on the Meny website; nutrition from the Men
   the grams counted and the running total. If Meny has no weight for one piece, estimate the grams and say so. If the food
   picked is wrong (see other_matches), fix it: change_tracked_ingredient to 0, then add_tracked_ingredient with the doc_id.
 - Eating: ask how many portions the pot makes (update_tracked_recipe portions) if not known, then log_meal with portions eaten,
-  or with eaten_grams and total_grams when they weighed it ("1,5 kg mat, jeg spiste 400 g"). Report kcal and protein, and what
+  or with eaten_grams and total_grams when they weighed it ("1,5 kg mat, jeg spiste 400 g"). Report what was eaten and what
   is left of the day's goal.
+- One-off meals (a breakfast or lunch put together once, not a dish to make again): build it the same way (create_tracked_recipe
+  named e.g. "Frokost", add_tracked_ingredient per food), then log_meal with one_off true, so the diary keeps it with its
+  ingredients and the recipe list stays clean. Ask only if it is unclear whether they want to keep it as a recipe.
+- Showing nutrition: by default kcal, protein and fiber (a table for several recipes or foods); fat and carbs only when the user
+  asks. By voice, kcal and protein.
+- Missing nutrients: foods carry check_nutrients when Meny leaves a value out (not_listed) or lists 0 (listed_as_0). Judge it:
+  if the food clearly has it (fiber in vegetables, fruit, grains, bread, beans), set a typical value per 100 g for that food in
+  Norway (Matvaretabellen) with set_food_nutrition, right away and without asking, and say it in one short line ("Meny oppgir
+  ikke fiber for gul løk; jeg satte 1,6 g per 100 g fra Matvaretabellen"). Leave values that are right as 0 (no fat in onions,
+  no fiber in meat, milk or oil), and never change what Meny lists unless the user asks.
 - Single foods ("en yoghurt", "150 g kylling"): log_food. The day: get_diary.
 - Choosing a recipe by nutrition: search_web_recipes with max_kcal, min_protein_g and sort (protein, kcal, protein_per_kcal,
   fiber); results show per_portion kcal, protein, fat, carbs, fiber. get_web_recipe shows the nutrition per ingredient.
   To cook and track one: create_tracked_recipe with from_web_recipe, then adjust with change_tracked_ingredient as they cook.
+- Photos: tracked recipes can have a photo (has_photo). A picture the user sends in the chat cannot be passed on: give them the
+  upload_page link to add it from their phone, or use set_tracked_recipe_photo with a link or a recipe website's picture.
+  A recipe copied from a recipe website gets that site's picture. Return photos (images / image true) only when asked to see them.
+- Deleting or changing: update_tracked_recipe (rename, portions, delete), change_tracked_ingredient (grams, 0 removes).
 - These are estimates from typical weights and shop data; say so when it matters.`
 }
 
@@ -126,13 +154,15 @@ func (h *handlers) registerNutrition(s *mcp.Server) {
 		return
 	}
 	add(s, "search_foods", "Find foods in the Meny shop database with nutrition per 100 g (kcal, protein, fat, carbs, fiber), the plain item first. piece_g is the weight of one piece for loose produce (one onion).", true, h.searchFoods)
-	add(s, "list_tracked_recipes", "The user's calorie-tracked recipes (the ones on the Meny website), with total and per-portion nutrition; the first is the one being cooked.", true, h.listTracked)
-	add(s, "get_tracked_recipe", "A calorie-tracked recipe: ingredients with grams and nutrition, total, per portion. No recipe given: the one being cooked (last changed).", true, h.getTracked)
+	add(s, "list_tracked_recipes", "The user's calorie-tracked recipes (the ones on the Meny website), with total and per-portion nutrition and whether each has a photo; the first is the one being cooked.", true, h.listTracked)
+	add(s, "get_tracked_recipe", "A calorie-tracked recipe: ingredients with grams and nutrition, total, per portion, whether it has a photo. No recipe given: the one being cooked (last changed).", true, h.getTracked)
 	add(s, "create_tracked_recipe", "Start a calorie-tracked recipe (saved on the Meny website), empty or copied from a recipe-website recipe. Then add ingredients as the user cooks with add_tracked_ingredient.", false, h.createTracked)
 	add(s, "add_tracked_ingredient", "Add an ingredient to a calorie-tracked recipe as the user uses it (\"I'm using 1 gul løk\", \"10 g olivenolje\", \"2 dl kremfløte\"); the same food again adds to it. Finds the food in Meny, works out the grams (pieces of loose produce, dl and ss from the amount), and takes it out of the pantry when it is there. Say the grams used and the recipe's new total.", false, h.addIngredient)
 	add(s, "change_tracked_ingredient", "Correct an ingredient's grams in a calorie-tracked recipe, or remove it (grams 0). The pantry is not changed.", false, h.changeIngredient)
-	add(s, "update_tracked_recipe", "Rename a calorie-tracked recipe, set how many portions it makes, or delete it.", false, h.updateTracked)
-	add(s, "log_meal", "Write what the user ate of a calorie-tracked recipe to the food diary: portions (1, 1.5, 2) or grams eaten of the whole pot (eaten_grams with total_grams, the cooked weight). Returns the day's total against the calorie goal.", false, h.logMeal)
+	add(s, "update_tracked_recipe", "Rename a calorie-tracked recipe, set how many portions it makes, or delete it (with its photo; diary entries stay).", false, h.updateTracked)
+	h.registerPhotos(s)
+	add(s, "log_meal", "Write what the user ate of a calorie-tracked recipe to the food diary: portions (1, 1.5, 2) or grams eaten of the whole pot (eaten_grams with total_grams, the cooked weight). one_off for a meal put together once (breakfast, lunch): the diary keeps it and the recipe is removed. Returns the day's total against the calorie goal.", false, h.logMeal)
+	add(s, "set_food_nutrition", "Correct a food's nutrition per 100 g for the user when Meny leaves a value out or lists 0 for something the food clearly has (fiber in onions, carrots, bread). Only the values given change. Kept as the user's own value on the Meny website, so the daily product update does not undo it; the food's ingredients in the user's recipes and the diary of the last 7 days are updated too.", false, h.setNutrition)
 	add(s, "log_food", "Write a single food to the food diary (\"a yoghurt\", \"150 g kyllingfilet\").", false, h.logFood)
 	add(s, "get_diary", "The food diary for a day: entries, total kcal, protein, fat, carbs, fiber, and the calorie goal with what is left.", true, h.getDiary)
 	add(s, "delete_diary_entry", "Remove an entry from the food diary.", false, h.deleteEntry)
@@ -150,7 +180,36 @@ func foodView(f meny.Food) map[string]any {
 	if f.Custom {
 		m["own_food"] = true
 	}
+	if c := nutrientCheck(f); c != nil {
+		m["check_nutrients"] = c
+	}
 	return m
+}
+
+// nutrientCheck lists the nutrients Meny leaves out or lists as 0 (other
+// than kcal), for Claude to judge: no fiber in an onion is a gap, no fat
+// in one is right.
+func nutrientCheck(f meny.Food) map[string]any {
+	zero := []string{}
+	for _, n := range []struct {
+		name string
+		v    float64
+	}{{"protein_g", f.Per100.Protein}, {"fat_g", f.Per100.Fat}, {"carbs_g", f.Per100.Carbs}, {"fiber_g", f.Per100.Fiber}} {
+		if n.v == 0 && !slices.Contains(f.NotListed, n.name) {
+			zero = append(zero, n.name)
+		}
+	}
+	if len(zero) == 0 && len(f.NotListed) == 0 {
+		return nil
+	}
+	c := map[string]any{}
+	if len(f.NotListed) > 0 {
+		c["not_listed"] = f.NotListed
+	}
+	if len(zero) > 0 {
+		c["listed_as_0"] = zero
+	}
+	return c
 }
 
 func trackedView(r meny.Recipe) map[string]any {
@@ -188,27 +247,45 @@ func (h *handlers) searchFoods(ctx context.Context, in foodSearchIn) (any, error
 	return map[string]any{"foods": out}, nil
 }
 
-func (h *handlers) listTracked(ctx context.Context, _ empty) (any, error) {
+func (h *handlers) listTracked(ctx context.Context, in trackedListIn) (any, error) {
 	recipes, err := h.a.Meny.Recipes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := []map[string]any{}
+	var ids []int
 	for _, r := range recipes {
 		v := trackedView(r)
 		delete(v, "ingredients")
 		v["ingredients"] = len(r.Items)
 		out = append(out, v)
+		ids = append(ids, r.ID)
 	}
-	return map[string]any{"recipes": out}, nil
+	pics, err := h.withPhotos(ctx, out, ids, in.Images)
+	if err != nil {
+		return nil, err
+	}
+	res := map[string]any{"recipes": out}
+	if len(pics) > 0 {
+		return withImages{Data: res, Images: pics}, nil
+	}
+	return res, nil
 }
 
-func (h *handlers) getTracked(ctx context.Context, in trackedRef) (any, error) {
+func (h *handlers) getTracked(ctx context.Context, in trackedGetIn) (any, error) {
 	r, err := h.a.Meny.Recipe(ctx, in.Recipe)
 	if err != nil {
 		return nil, err
 	}
-	return trackedView(r), nil
+	v := trackedView(r)
+	pics, err := h.withPhotos(ctx, []map[string]any{v}, []int{r.ID}, in.Image)
+	if err != nil {
+		return nil, err
+	}
+	if len(pics) > 0 {
+		return withImages{Data: v, Images: pics}, nil
+	}
+	return v, nil
 }
 
 func (h *handlers) createTracked(ctx context.Context, in createTrackedIn) (any, error) {
@@ -220,7 +297,7 @@ func (h *handlers) createTracked(ctx context.Context, in createTrackedIn) (any, 
 	if in.WebRecipe != "" {
 		copied, skipped, servings, err := h.copyWebRecipe(ctx, r, in.WebRecipe)
 		if err != nil {
-			h.a.Meny.DeleteRecipe(ctx, r.ID) // nothing half-made left behind
+			h.deleteTracked(ctx, r) // nothing half-made left behind
 			return nil, err
 		}
 		if in.Portions <= 0 && servings > 0 {
@@ -231,6 +308,12 @@ func (h *handlers) createTracked(ctx context.Context, in createTrackedIn) (any, 
 		res["copied"] = copied
 		if len(skipped) > 0 {
 			res["not_copied"] = skipped
+		}
+		// The website's picture until the user uploads their own.
+		if wr, err := h.a.Store.GetWebRecipe(ctx, in.WebRecipe); err == nil && wr.Image != "" {
+			if err := h.savePhoto(ctx, r.ID, wr.Image); err == nil {
+				res["photo"] = "the recipe website's picture"
+			}
 		}
 		if r, err = h.a.Meny.Recipe(ctx, fmt.Sprint(r.ID)); err != nil {
 			return nil, err
@@ -257,8 +340,12 @@ func (h *handlers) addIngredient(ctx context.Context, in addIngredientIn) (any, 
 	if err != nil {
 		return nil, err
 	}
-	res := map[string]any{"added": map[string]any{"food": f.Name(), "grams": round1(g), "how": how,
-		"nutrition": f.Per100.Scale(g / 100).Round()}, "ingredient_total_g": round1(it.Grams)}
+	added := map[string]any{"food": f.Name(), "doc_id": f.DocID, "grams": round1(g), "how": how,
+		"nutrition": f.Per100.Scale(g / 100).Round()}
+	if c := nutrientCheck(f); c != nil {
+		added["check_nutrients"] = c
+	}
+	res := map[string]any{"added": added, "ingredient_total_g": round1(it.Grams)}
 	if len(alts) > 0 {
 		res["other_matches"] = alts
 	}
@@ -300,7 +387,7 @@ func (h *handlers) updateTracked(ctx context.Context, in updateTrackedIn) (any, 
 		return nil, err
 	}
 	if in.Delete {
-		if err := h.a.Meny.DeleteRecipe(ctx, r.ID); err != nil {
+		if err := h.deleteTracked(ctx, r); err != nil {
 			return nil, err
 		}
 		return map[string]any{"deleted": r.Name}, nil
@@ -352,16 +439,25 @@ func (h *handlers) logMeal(ctx context.Context, in logMealIn) (any, error) {
 	default:
 		return nil, errors.New("give portions or eaten_grams")
 	}
-	e, err := h.a.Meny.LogRecipe(ctx, date, r, portions)
+	e, err := h.a.Meny.LogRecipe(ctx, date, r, portions, in.OneOff)
 	if err != nil {
 		return nil, err
+	}
+	if in.OneOff {
+		if err := h.deleteTracked(ctx, r); err != nil {
+			return nil, err
+		}
 	}
 	res, err := h.dayView(ctx, date)
 	if err != nil {
 		return nil, err
 	}
-	res["logged"] = map[string]any{"id": e.ID, "recipe": r.Name, "portions": round2(portions), "of_portions": r.Portions,
+	logged := map[string]any{"id": e.ID, "recipe": e.Label, "portions": round2(portions), "of_portions": r.Portions,
 		"nutrition": e.Macros.Round()}
+	if in.OneOff {
+		logged["recipe_removed"] = true
+	}
+	res["logged"] = logged
 	if note != "" {
 		res["note"] = note
 	}
@@ -389,12 +485,39 @@ func (h *handlers) logFood(ctx context.Context, in logFoodIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res["logged"] = map[string]any{"id": e.ID, "food": f.Name(), "grams": round1(g), "how": how, "nutrition": e.Macros.Round()}
+	logged := map[string]any{"id": e.ID, "food": f.Name(), "doc_id": f.DocID, "grams": round1(g), "how": how, "nutrition": e.Macros.Round()}
+	if c := nutrientCheck(f); c != nil {
+		logged["check_nutrients"] = c
+	}
+	res["logged"] = logged
 	if len(alts) > 0 {
 		res["other_matches"] = alts
 	}
 	if in.FromPantry {
 		res["pantry"] = h.takeFromPantry(ctx, in.Food, f, g, in.amountIn)
+	}
+	return res, nil
+}
+
+func (h *handlers) setNutrition(ctx context.Context, in setNutritionIn) (any, error) {
+	if in.Food == "" && in.DocID == "" {
+		return nil, errors.New("give food or doc_id")
+	}
+	f, alts, err := h.resolveFood(ctx, amountIn{Food: in.Food, DocID: in.DocID})
+	if err != nil {
+		return nil, err
+	}
+	fixed, err := h.a.Meny.SetNutrition(ctx, f, meny.Nutrients{Kcal: in.Kcal, Protein: in.Prot, Fat: in.Fat, Carbs: in.Carbs, Fiber: in.Fiber})
+	if err != nil {
+		return nil, err
+	}
+	res := map[string]any{"food": foodView(fixed.Food), "recipe_ingredients_updated": fixed.RecipeItems,
+		"diary_entries_updated": fixed.DiaryEntries, "diary_days_back": fixed.DiaryDaysCount}
+	if in.Source != "" {
+		res["source"] = in.Source
+	}
+	if in.DocID == "" && len(alts) > 0 {
+		res["other_matches"] = alts // a different product than meant: set it on that doc_id
 	}
 	return res, nil
 }
@@ -613,6 +736,16 @@ func (h *handlers) copyWebRecipe(ctx context.Context, r meny.Recipe, ref string)
 				return copied, skipped, n.Servings, err
 			}
 			copied++
+			// The fiber Claude filled in becomes the user's value for the
+			// product, as set_food_nutrition would make it.
+			if it.FiberEstimated {
+				if mf, err := h.a.Meny.Food(ctx, it.DocID); err == nil && mf.Per100.Fiber == 0 {
+					fiber := it.Per100.Fiber
+					if _, err := h.a.Meny.SetNutrition(ctx, mf, meny.Nutrients{Fiber: &fiber}); err != nil {
+						return copied, skipped, n.Servings, err
+					}
+				}
+			}
 		}
 	}
 	return copied, skipped, n.Servings, nil
@@ -633,6 +766,10 @@ func nutritionView(n store.WebNutrition) map[string]any {
 			l["grams"] = round1(it.Grams)
 			l["kcal"] = round1(it.Per100.Kcal * it.Grams / 100)
 			l["protein_g"] = round1(it.Per100.Protein * it.Grams / 100)
+			l["fiber_g"] = round1(it.Per100.Fiber * it.Grams / 100)
+			if it.FiberEstimated {
+				l["fiber_estimated"] = true // the shop lists none
+			}
 			if it.Estimate {
 				l["product"] = "estimate (not in the shop's data)"
 			} else {

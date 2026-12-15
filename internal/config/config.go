@@ -34,7 +34,7 @@ type Config struct {
 // product, and the user's calorie tracking (recipes and food diary) kept
 // there. Off without a DSN.
 type Nutrition struct {
-	// go-sql-driver DSN, e.g. "etilbudsavis:secret@tcp(host.docker.internal:3307)/meny"
+	// go-sql-driver DSN, e.g. "kjokkenhjelp:secret@tcp(host.docker.internal:3307)/meny"
 	MySQLDSN string `yaml:"mysql_dsn"`
 	// The meny-scrape user (users.id) whose recipes and diary are used.
 	UserID int `yaml:"user_id"`

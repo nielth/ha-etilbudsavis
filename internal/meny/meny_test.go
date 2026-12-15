@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"kjokkenhjelp/internal/meny"
 	"kjokkenhjelp/internal/meny/menytest"
@@ -144,7 +145,7 @@ func TestRecipeAndDiary(t *testing.T) {
 	}
 
 	// Diary: 1,5 portions of 2 = three quarters of the pot.
-	e, err := c.LogRecipe(ctx, "2026-12-15", mustRecipe(t, c, "Søtpotetsuppe"), 1.5)
+	e, err := c.LogRecipe(ctx, "2026-12-15", mustRecipe(t, c, "Søtpotetsuppe"), 1.5, false)
 	if err != nil || !near(e.Kcal, 731.2*0.75) {
 		t.Fatalf("log recipe %v %+v", err, e)
 	}
@@ -189,4 +190,115 @@ func mustRecipe(t *testing.T, c *meny.Client, ref string) meny.Recipe {
 		t.Fatal(err)
 	}
 	return r
+}
+
+func TestSetNutrition(t *testing.T) {
+	dsn := menytest.DSN(t)
+	c, other := connect(t, dsn, menytest.UserID), connect(t, dsn, menytest.OtherUserID)
+	ctx := context.Background()
+	red, err := c.Food(ctx, "rodlok")
+	if err != nil || len(red.NotListed) != 1 || red.NotListed[0] != "fiber_g" {
+		t.Fatalf("not listed: %v %+v", err, red)
+	}
+	if onion, _ := c.Food(ctx, "lok1"); len(onion.NotListed) != 0 {
+		t.Errorf("onion lists everything: %+v", onion)
+	}
+	today := time.Now().Format("2006-01-02")
+	old := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
+	r, _ := c.CreateRecipe(ctx, "Salsa", 2)
+	if _, err := c.AddItem(ctx, r.ID, red, 200); err != nil {
+		t.Fatal(err)
+	}
+	r = mustRecipe(t, c, "Salsa")
+	if _, err := c.LogRecipe(ctx, today, r, 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LogRecipe(ctx, old, r, 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LogFood(ctx, today, red, 50); err != nil {
+		t.Fatal(err)
+	}
+
+	fiber := 1.7
+	fixed, err := c.SetNutrition(ctx, red, meny.Nutrients{Fiber: &fiber})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed.Food.Per100.Fiber != 1.7 || len(fixed.Food.NotListed) != 0 || fixed.Food.Per100.Kcal != 40 ||
+		fixed.RecipeItems != 1 || fixed.DiaryEntries != 2 {
+		t.Fatalf("fixed %+v", fixed)
+	}
+	// The recipe and this week's diary count it: 200 g → 3.4 g, 1 of 2
+	// portions 1.7 g; 50 g on its own 0.85 g. A month ago stays as it was.
+	if r = mustRecipe(t, c, "Salsa"); !near(r.Total().Fiber, 3.4) {
+		t.Errorf("recipe fiber %+v", r.Total())
+	}
+	if _, sum, _, _ := c.Day(ctx, today); !near(sum.Fiber, 1.7+0.85) {
+		t.Errorf("today's fiber %v", sum.Fiber)
+	}
+	if _, sum, _, _ := c.Day(ctx, old); sum.Fiber != 0 {
+		t.Errorf("old day changed: %v", sum.Fiber)
+	}
+	// Setting it again changes by the difference, not twice.
+	fiber = 2
+	if _, err := c.SetNutrition(ctx, fixed.Food, meny.Nutrients{Fiber: &fiber}); err != nil {
+		t.Fatal(err)
+	}
+	if _, sum, _, _ := c.Day(ctx, today); !near(sum.Fiber, 2+1) {
+		t.Errorf("today's fiber after a second fix %v", sum.Fiber)
+	}
+	// The daily scrape rewrites products; the user's value stays on top.
+	if _, err := c.DB.ExecContext(ctx, `UPDATE products SET fiber_g = NULL, calories_kcal = 41 WHERE doc_id = 'rodlok'`); err != nil {
+		t.Fatal(err)
+	}
+	fresh := connect(t, dsn, menytest.UserID) // past the food cache
+	if f, _ := fresh.Food(ctx, "rodlok"); f.Per100.Fiber != 2 || f.Per100.Kcal != 41 {
+		t.Errorf("after a scrape %+v", f)
+	}
+	// Only this user's value.
+	if f, _ := other.Food(ctx, "rodlok"); f.Per100.Fiber != 0 {
+		t.Errorf("other user got my fiber: %+v", f)
+	}
+	if _, err := c.SetNutrition(ctx, red, meny.Nutrients{}); err == nil {
+		t.Error("nothing to set")
+	}
+	big := 250.0
+	if _, err := c.SetNutrition(ctx, red, meny.Nutrients{Fiber: &big}); err == nil {
+		t.Error("250 g fiber per 100 g")
+	}
+}
+
+func TestOneOffMeal(t *testing.T) {
+	c := open(t, menytest.UserID)[0]
+	ctx := context.Background()
+	r, _ := c.CreateRecipe(ctx, "Frokost", 1)
+	for _, id := range []string{"lettmelk", "sotpotet"} {
+		f, _ := c.Food(ctx, id)
+		if _, err := c.AddItem(ctx, r.ID, f, 200); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = mustRecipe(t, c, "Frokost")
+	e, err := c.LogRecipe(ctx, "2026-12-15", r, 1, true)
+	if err != nil || e.RecipeID != 0 || e.Label != "Frokost: Lettmelk 1l Tine, Søtpotet Pr stk" || !near(e.Kcal, 76+160) {
+		t.Fatalf("one-off %v %+v", err, e)
+	}
+	if err := c.DeleteRecipe(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A kept recipe's entry loses its link when the recipe is deleted.
+	r2, _ := c.CreateRecipe(ctx, "Grøt", 2)
+	f, _ := c.Food(ctx, "lettmelk")
+	c.AddItem(ctx, r2.ID, f, 400)
+	if _, err := c.LogRecipe(ctx, "2026-12-15", mustRecipe(t, c, "Grøt"), 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteRecipe(ctx, r2.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, sum, _, _ := c.Day(ctx, "2026-12-15")
+	if len(entries) != 2 || entries[1].RecipeID != 0 || entries[1].Label != "Grøt" || !near(sum.Kcal, 236+76) {
+		t.Errorf("diary after deleting %+v", entries)
+	}
 }

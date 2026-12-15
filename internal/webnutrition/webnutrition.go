@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,6 +118,7 @@ func (a *Analyzer) Analyze(ctx context.Context, r store.WebRecipe) (store.WebNut
 			n.Estimated++
 		default:
 			it.DocID, it.Product, it.Per100, it.Estimate = m.DocID, m.Product, m.Per100, m.DocID == ""
+			it.FiberEstimated = m.FiberEstimated
 			if it.Estimate {
 				n.Estimated++
 			}
@@ -154,7 +156,8 @@ func (a *Analyzer) match(ctx context.Context, terms []string) (map[string]store.
 		}
 		q := aicheck.FoodQuery{Food: t}
 		for _, f := range foods {
-			q.Candidates = append(q.Candidates, aicheck.FoodCandidate{Name: f.Name(), Per100: store.Nutrients(f.Per100)})
+			q.Candidates = append(q.Candidates, aicheck.FoodCandidate{Name: f.Name(), Per100: store.Nutrients(f.Per100),
+				FiberNotListed: slices.Contains(f.NotListed, "fiber_g")})
 		}
 		qs = append(qs, q)
 		found = append(found, foods)
@@ -173,6 +176,9 @@ func (a *Analyzer) match(ctx context.Context, terms []string) (map[string]store.
 		case c.Choice >= 0:
 			f := found[i][c.Choice]
 			m.DocID, m.Product, m.Per100 = f.DocID, f.Name(), store.Nutrients(f.Per100)
+			if c.Fiber > 0 && f.Per100.Fiber == 0 {
+				m.Per100.Fiber, m.FiberEstimated = c.Fiber, true
+			}
 		case c.Estimate.Kcal > 0 || c.Estimate.Protein > 0 || c.Estimate.Fat > 0 || c.Estimate.Carbs > 0:
 			m.Per100 = c.Estimate
 		default:

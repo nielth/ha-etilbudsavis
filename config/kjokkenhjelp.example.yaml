@@ -77,5 +77,5 @@ ai:
 # ai set, recipe-website recipes get kcal, protein, fat, carbs and fiber per
 # portion. Off without a DSN. See README "Calorie tracking".
 # nutrition:
-#   mysql_dsn: "${MENY_MYSQL_DSN}"   # etilbudsavis:secret@tcp(host.docker.internal:3307)/meny
+#   mysql_dsn: "${MENY_MYSQL_DSN}"   # kjokkenhjelp:secret@tcp(host.docker.internal:3307)/meny
 #   user_id: 1

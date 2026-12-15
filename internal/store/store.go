@@ -279,6 +279,21 @@ CREATE TABLE food_matches (
 	matched_at INTEGER NOT NULL
 );
 `,
+	// 7: photos of the calorie-tracked recipes (kept here; the recipes are
+	// in the meny database). Food matches remember fiber Claude filled in
+	// where the shop lists none; the matches and recipe nutrition made
+	// before that are worked out again.
+	`
+CREATE TABLE recipe_photos (
+	recipe_id  INTEGER PRIMARY KEY,
+	data       BLOB NOT NULL,
+	source     TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL
+);
+ALTER TABLE food_matches ADD COLUMN fiber_estimated INTEGER NOT NULL DEFAULT 0;
+DELETE FROM food_matches;
+DELETE FROM web_recipe_nutrition;
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

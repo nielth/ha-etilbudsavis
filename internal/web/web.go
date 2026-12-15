@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +24,7 @@ import (
 	"kjokkenhjelp/internal/i18n"
 	"kjokkenhjelp/internal/match"
 	"kjokkenhjelp/internal/pantry"
+	"kjokkenhjelp/internal/photo"
 	"kjokkenhjelp/internal/store"
 )
 
@@ -83,7 +86,7 @@ func New(a *app.App, mcpHandler http.Handler, log *slog.Logger) (*Server, error)
 	}
 	// One template set per page, so each page can define its own blocks.
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"dashboard", "product", "search", "inventory", "recipes", "recipe", "shopping"} {
+	for _, name := range []string{"dashboard", "product", "search", "inventory", "recipes", "recipe", "shopping", "tracked"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templatesFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", name, err)
@@ -103,6 +106,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /recipes", s.recipes)
 	mux.HandleFunc("GET /recipe/{id}", s.recipe)
 	mux.HandleFunc("GET /shopping", s.shopping)
+	if s.App.Meny != nil {
+		mux.HandleFunc("GET /tracked", s.tracked)
+		mux.HandleFunc("GET /tracked/{id}/photo", s.trackedPhoto)
+		mux.HandleFunc("POST /tracked/{id}/photo", s.uploadPhoto)
+		mux.HandleFunc("POST /tracked/{id}/photo/delete", s.deletePhoto)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 
 	api := http.NewServeMux()
@@ -153,6 +162,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 
 func (s *Server) render(w http.ResponseWriter, name string, data map[string]any) {
 	data["Page"] = name
+	data["Tracking"] = s.App.Meny != nil
 	if _, ok := data["Q"]; !ok {
 		data["Q"] = ""
 	}
@@ -380,4 +390,123 @@ func (s *Server) apiSync(w http.ResponseWriter, r *http.Request) {
 		run.Error = err.Error()
 	}
 	writeJSON(w, run)
+}
+
+// --- calorie-tracked recipes (meny database) and their photos --------------
+
+type trackedRow struct {
+	ID                   int
+	Name                 string
+	Portions             string
+	Kcal, Protein, Fiber string
+	HasPhoto             bool
+	Version              int64
+}
+
+func (s *Server) tracked(w http.ResponseWriter, r *http.Request) {
+	recipes, err := s.App.Meny.Recipes(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	have, err := s.App.Store.RecipePhotoIDs(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var rows []trackedRow
+	for _, rec := range recipes {
+		per := rec.Portions
+		if per <= 0 {
+			per = 1
+		}
+		m := rec.Total().Scale(1 / per).Round()
+		rows = append(rows, trackedRow{ID: rec.ID, Name: rec.Name, Portions: strconv.FormatFloat(rec.Portions, 'f', -1, 64),
+			Kcal: strconv.FormatFloat(m.Kcal, 'f', -1, 64), Protein: strconv.FormatFloat(m.Protein, 'f', -1, 64),
+			Fiber: strconv.FormatFloat(m.Fiber, 'f', -1, 64), HasPhoto: have[rec.ID], Version: time.Now().Unix()})
+	}
+	s.render(w, "tracked", map[string]any{"Recipes": rows, "Error": r.URL.Query().Get("error")})
+}
+
+// trackedID is the {id} of a recipe that is the user's.
+func (s *Server) trackedID(r *http.Request) (int, error) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		return 0, store.ErrNotFound
+	}
+	rec, err := s.App.Meny.Recipe(r.Context(), strconv.Itoa(id))
+	if err != nil || rec.ID != id {
+		return 0, store.ErrNotFound
+	}
+	return id, nil
+}
+
+func (s *Server) trackedPhoto(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := s.App.Store.RecipePhoto(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if b == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Write(b)
+}
+
+func (s *Server) uploadPhoto(w http.ResponseWriter, r *http.Request) {
+	id, err := s.trackedID(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	back := func(msg string) {
+		u := fmt.Sprintf("/tracked#r%d", id)
+		if msg != "" {
+			u = "/tracked?error=" + url.QueryEscape(msg) + fmt.Sprintf("#r%d", id)
+		}
+		http.Redirect(w, r, u, http.StatusSeeOther)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, photo.MaxInput+1<<20)
+	f, _, err := r.FormFile("photo")
+	if err != nil {
+		back(i18n.T("No picture received."))
+		return
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		back(i18n.T("No picture received."))
+		return
+	}
+	jpg, err := photo.Shrink(b)
+	if err != nil {
+		back(err.Error())
+		return
+	}
+	if err := s.App.Store.SaveRecipePhoto(r.Context(), id, jpg, "upload", time.Now()); err != nil {
+		s.fail(w, err)
+		return
+	}
+	back("")
+}
+
+func (s *Server) deletePhoto(w http.ResponseWriter, r *http.Request) {
+	id, err := s.trackedID(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.App.Store.DeleteRecipePhoto(r.Context(), id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/tracked#r%d", id), http.StatusSeeOther)
 }

@@ -28,6 +28,9 @@ type NutritionItem struct {
 	Per100   Nutrients `json:"per_100g"`
 	Skipped  bool      `json:"skipped,omitempty"` // salt, water: not counted
 	Estimate bool      `json:"estimate,omitempty"`
+	// FiberEstimated: the shop lists no fiber for the product; Per100's
+	// fiber is Claude's estimate.
+	FiberEstimated bool `json:"fiber_estimated,omitempty"`
 }
 
 // WebNutrition is the worked-out nutrition of a recipe-website recipe.
@@ -166,6 +169,9 @@ type FoodMatch struct {
 	DocID   string // empty: estimate
 	Product string
 	Per100  Nutrients
+	// FiberEstimated: the shop lists no fiber for the product, so Per100's
+	// fiber is Claude's estimate for the food.
+	FiberEstimated bool
 }
 
 // FoodMatches returns the known matches for terms.
@@ -173,8 +179,8 @@ func (s *Store) FoodMatches(ctx context.Context, terms []string) (map[string]Foo
 	out := map[string]FoodMatch{}
 	for _, t := range terms {
 		var m FoodMatch
-		err := s.db.QueryRowContext(ctx, `SELECT term, doc_id, product, kcal, protein, fat, carbs, fiber FROM food_matches WHERE term = ?`, t).
-			Scan(&m.Term, &m.DocID, &m.Product, &m.Per100.Kcal, &m.Per100.Protein, &m.Per100.Fat, &m.Per100.Carbs, &m.Per100.Fiber)
+		err := s.db.QueryRowContext(ctx, `SELECT term, doc_id, product, kcal, protein, fat, carbs, fiber, fiber_estimated FROM food_matches WHERE term = ?`, t).
+			Scan(&m.Term, &m.DocID, &m.Product, &m.Per100.Kcal, &m.Per100.Protein, &m.Per100.Fat, &m.Per100.Carbs, &m.Per100.Fiber, &m.FiberEstimated)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -189,9 +195,53 @@ func (s *Store) FoodMatches(ctx context.Context, terms []string) (map[string]Foo
 // SaveFoodMatch remembers what a food word stands for.
 func (s *Store) SaveFoodMatch(ctx context.Context, m FoodMatch, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO food_matches (term, doc_id, product, kcal, protein, fat, carbs, fiber, matched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO food_matches (term, doc_id, product, kcal, protein, fat, carbs, fiber, fiber_estimated, matched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(term) DO UPDATE SET doc_id = excluded.doc_id, product = excluded.product, kcal = excluded.kcal,
-			protein = excluded.protein, fat = excluded.fat, carbs = excluded.carbs, fiber = excluded.fiber, matched_at = excluded.matched_at`,
-		m.Term, m.DocID, m.Product, m.Per100.Kcal, m.Per100.Protein, m.Per100.Fat, m.Per100.Carbs, m.Per100.Fiber, now.Unix())
+			protein = excluded.protein, fat = excluded.fat, carbs = excluded.carbs, fiber = excluded.fiber,
+			fiber_estimated = excluded.fiber_estimated, matched_at = excluded.matched_at`,
+		m.Term, m.DocID, m.Product, m.Per100.Kcal, m.Per100.Protein, m.Per100.Fat, m.Per100.Carbs, m.Per100.Fiber, m.FiberEstimated, now.Unix())
+	return err
+}
+
+// SaveRecipePhoto stores the photo (a JPEG) of a calorie-tracked recipe.
+func (s *Store) SaveRecipePhoto(ctx context.Context, recipeID int, jpeg []byte, source string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO recipe_photos (recipe_id, data, source, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(recipe_id) DO UPDATE SET data = excluded.data, source = excluded.source, updated_at = excluded.updated_at`,
+		recipeID, jpeg, source, now.Unix())
+	return err
+}
+
+// RecipePhoto returns a recipe's photo; nil when it has none.
+func (s *Store) RecipePhoto(ctx context.Context, recipeID int) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRowContext(ctx, `SELECT data FROM recipe_photos WHERE recipe_id = ?`, recipeID).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return b, err
+}
+
+// RecipePhotoIDs lists the recipes with a photo.
+func (s *Store) RecipePhotoIDs(ctx context.Context) (map[int]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT recipe_id FROM recipe_photos`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// DeleteRecipePhoto removes a recipe's photo.
+func (s *Store) DeleteRecipePhoto(ctx context.Context, recipeID int) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM recipe_photos WHERE recipe_id = ?`, recipeID)
 	return err
 }

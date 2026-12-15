@@ -103,13 +103,18 @@ type FoodQuery struct {
 type FoodCandidate struct {
 	Name   string
 	Per100 store.Nutrients
+	// FiberNotListed: the shop gives no fiber for it (shown as 0).
+	FiberNotListed bool
 }
 
 // FoodChoice is the product picked for a food (Choice -1: none fits,
-// Estimate is then typical nutrition per 100 g).
+// Estimate is then typical nutrition per 100 g). Fiber, when above 0, is
+// fiber per 100 g for a chosen product whose listed fiber is missing or
+// wrongly 0.
 type FoodChoice struct {
 	Choice   int
 	Estimate store.Nutrients
+	Fiber    float64
 }
 
 const matchSystem = `You pick the Norwegian grocery product that best stands for a recipe ingredient, to work out the recipe's nutrition.
@@ -117,7 +122,10 @@ For each food you get products a shop search found (name and nutrition per 100 g
 choice: the number of the product that is the plain, usual form of the food as used in cooking: "kremfløte" -> plain kremfløte,
 not a lactose-free or flavoured one if a plain one is there; "løk" -> gul løk, not løkringer; "kyllingfilet" -> raw, not cooked
 pålegg; "hvetemel" -> plain flour. Brand and pack size do not matter. -1 when none is that food.
-estimate: when choice is -1, typical nutrition per 100 g of the food (raw); otherwise zeros.`
+estimate: when choice is -1, typical nutrition per 100 g of the food (raw); otherwise zeros.
+fiber_g: shops often leave fiber out (fiber_not_listed) or list 0. When the chosen product's fiber is missing or 0 but the food
+has fiber (vegetables, fruit, grains, flour, bread, beans, nuts), the typical fiber per 100 g of that food in Norway
+(Matvaretabellen, raw); otherwise -1 (the listed value is right, as 0 is for meat, fish, dairy, oil, sugar).`
 
 var nutrientsSchema = map[string]any{
 	"type": "object",
@@ -143,8 +151,9 @@ var matchSchema = map[string]any{
 					"food":     map[string]any{"type": "integer"},
 					"choice":   map[string]any{"type": "integer"},
 					"estimate": nutrientsSchema,
+					"fiber_g":  map[string]any{"type": "number"},
 				},
-				"required":             []string{"food", "choice", "estimate"},
+				"required":             []string{"food", "choice", "estimate", "fiber_g"},
 				"additionalProperties": false,
 			},
 		},
@@ -158,9 +167,10 @@ var matchSchema = map[string]any{
 // Choice -1 with no estimate.
 func (c *Checker) MatchFoods(ctx context.Context, qs []FoodQuery) ([]FoodChoice, error) {
 	type candIn struct {
-		N      int             `json:"product"`
-		Name   string          `json:"name"`
-		Per100 store.Nutrients `json:"per_100g"`
+		N              int             `json:"product"`
+		Name           string          `json:"name"`
+		Per100         store.Nutrients `json:"per_100g"`
+		FiberNotListed bool            `json:"fiber_not_listed,omitempty"`
 	}
 	type foodIn struct {
 		N        int      `json:"food"`
@@ -173,7 +183,7 @@ func (c *Checker) MatchFoods(ctx context.Context, qs []FoodQuery) ([]FoodChoice,
 	for i, q := range qs {
 		f := foodIn{N: i, Food: q.Food, Products: []candIn{}}
 		for j, c := range q.Candidates {
-			f.Products = append(f.Products, candIn{N: j, Name: c.Name, Per100: c.Per100})
+			f.Products = append(f.Products, candIn{N: j, Name: c.Name, Per100: c.Per100, FiberNotListed: c.FiberNotListed})
 		}
 		in.Foods = append(in.Foods, f)
 	}
@@ -182,6 +192,7 @@ func (c *Checker) MatchFoods(ctx context.Context, qs []FoodQuery) ([]FoodChoice,
 			Food     int             `json:"food"`
 			Choice   int             `json:"choice"`
 			Estimate store.Nutrients `json:"estimate"`
+			Fiber    float64         `json:"fiber_g"`
 		} `json:"foods"`
 	}
 	if err := c.structured(ctx, matchSystem, matchSchema, in, 8000, &out); err != nil {
@@ -199,7 +210,11 @@ func (c *Checker) MatchFoods(ctx context.Context, qs []FoodQuery) ([]FoodChoice,
 		if ch >= len(qs[f.Food].Candidates) {
 			ch = -1
 		}
-		res[f.Food] = FoodChoice{Choice: ch, Estimate: f.Estimate}
+		fiber := f.Fiber
+		if ch < 0 || fiber < 0 || fiber > 60 {
+			fiber = 0
+		}
+		res[f.Food] = FoodChoice{Choice: ch, Estimate: f.Estimate, Fiber: fiber}
 	}
 	return res, nil
 }

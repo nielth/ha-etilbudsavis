@@ -1,8 +1,14 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"image"
+	"image/jpeg"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -273,5 +279,109 @@ func TestTrackFromWebRecipe(t *testing.T) {
 	list := call(t, cs, "list_tracked_recipes", map[string]any{})
 	if len(list["recipes"].([]any)) != 1 {
 		t.Errorf("half-made recipe left: %v", list)
+	}
+}
+
+// Meny lists no fiber for red onion: Claude is told, sets it, and the
+// recipe and today's diary count it.
+func TestFixMissingFiber(t *testing.T) {
+	cs := nutritionSession(t)
+	f := call(t, cs, "search_foods", map[string]any{"query": "rødløk"})
+	red := f["foods"].([]any)[0].(map[string]any)
+	check, _ := red["check_nutrients"].(map[string]any)
+	if red["doc_id"] != "rodlok" || check == nil || check["not_listed"].([]any)[0] != "fiber_g" {
+		t.Fatalf("red onion %v", red)
+	}
+	// Chicken lists 0 carbs and fiber: reported, for Claude to judge.
+	f = call(t, cs, "search_foods", map[string]any{"query": "kyllingfilet"})
+	if c := f["foods"].([]any)[0].(map[string]any)["check_nutrients"].(map[string]any); len(c["listed_as_0"].([]any)) != 2 {
+		t.Errorf("chicken %v", c)
+	}
+
+	call(t, cs, "create_tracked_recipe", map[string]any{"name": "Salsa", "portions": 2})
+	r := call(t, cs, "add_tracked_ingredient", map[string]any{"food": "rødløk", "grams": 200})
+	if r["added"].(map[string]any)["check_nutrients"] == nil {
+		t.Errorf("no check when adding %v", r["added"])
+	}
+	call(t, cs, "log_meal", map[string]any{"portions": 1})
+
+	r = call(t, cs, "set_food_nutrition", map[string]any{"doc_id": "rodlok", "fiber_g": 1.7, "source": "Matvaretabellen"})
+	food := r["food"].(map[string]any)
+	if num(t, food["per_100g"].(map[string]any)["fiber_g"]) != 1.7 || food["check_nutrients"] != nil ||
+		num(t, r["recipe_ingredients_updated"]) != 1 || num(t, r["diary_entries_updated"]) != 1 {
+		t.Fatalf("set %v", r)
+	}
+	d := call(t, cs, "get_diary", map[string]any{})
+	if !approx(num(t, d["total"].(map[string]any)["fiber_g"]), 1.7) {
+		t.Errorf("diary fiber %v", d["total"])
+	}
+	if msg := callErr(t, cs, "set_food_nutrition", map[string]any{"food": "rødløk"}); !strings.Contains(msg, "no nutrient") {
+		t.Errorf("nothing to set: %s", msg)
+	}
+}
+
+// A breakfast put together once: tracked like a recipe, logged, gone from
+// the recipe list, kept in the diary with its ingredients.
+func TestOneOffBreakfast(t *testing.T) {
+	cs := nutritionSession(t)
+	call(t, cs, "create_tracked_recipe", map[string]any{"name": "Frokost"})
+	call(t, cs, "add_tracked_ingredient", map[string]any{"food": "lettmelk", "grams": 200})
+	call(t, cs, "add_tracked_ingredient", map[string]any{"food": "søtpotet", "grams": 100})
+	r := call(t, cs, "log_meal", map[string]any{"portions": 1, "one_off": true})
+	logged := r["logged"].(map[string]any)
+	if logged["recipe_removed"] != true || !strings.HasPrefix(logged["recipe"].(string), "Frokost: Lettmelk") ||
+		!approx(num(t, logged["nutrition"].(map[string]any)["kcal"]), 76+80) {
+		t.Fatalf("one-off %v", r)
+	}
+	if l := call(t, cs, "list_tracked_recipes", map[string]any{}); len(l["recipes"].([]any)) != 0 {
+		t.Errorf("recipe kept %v", l)
+	}
+	if d := call(t, cs, "get_diary", map[string]any{}); len(d["entries"].([]any)) != 1 {
+		t.Errorf("diary %v", d)
+	}
+}
+
+func TestTrackedRecipePhoto(t *testing.T) {
+	var jpg bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 2000, 1500))
+	jpeg.Encode(&jpg, img, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Write(jpg.Bytes())
+	}))
+	defer srv.Close()
+	dsn := menytest.DSN(t)
+	cs, a := sessionAppWith(t, func(c *config.Config) {
+		c.Nutrition = config.Nutrition{MySQLDSN: dsn, UserID: menytest.UserID}
+		c.HTTP.PublicURL = "http://kjokken.lan:8090"
+	})
+	call(t, cs, "create_tracked_recipe", map[string]any{"name": "Grøt"})
+	l := call(t, cs, "list_tracked_recipes", map[string]any{})
+	rec := l["recipes"].([]any)[0].(map[string]any)
+	id := int(num(t, rec["id"]))
+	if rec["has_photo"] != false || rec["upload_page"] != fmt.Sprintf("http://kjokken.lan:8090/tracked#r%d", id) {
+		t.Fatalf("no photo yet %v", rec)
+	}
+	r := call(t, cs, "set_tracked_recipe_photo", map[string]any{"image_url": srv.URL + "/grot.jpg"})
+	if r["photo"] != "saved" {
+		t.Fatalf("set photo %v", r)
+	}
+	// Stored shrunk; sent only when asked.
+	b, _ := a.Store.RecipePhoto(context.Background(), id)
+	if pic, err := jpeg.Decode(bytes.NewReader(b)); err != nil || pic.Bounds().Dx() != 1280 {
+		t.Fatalf("stored photo %v", err)
+	}
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_tracked_recipe", Arguments: map[string]any{}})
+	if err != nil || len(res.Content) != 1 {
+		t.Fatalf("photo sent unasked: %v %d", err, len(res.Content))
+	}
+	res, err = cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_tracked_recipe", Arguments: map[string]any{"image": true}})
+	if err != nil || len(res.Content) != 2 {
+		t.Fatalf("photo when asked: %v %d", err, len(res.Content))
+	}
+	// Deleting the recipe deletes its photo.
+	call(t, cs, "update_tracked_recipe", map[string]any{"delete": true})
+	if b, _ := a.Store.RecipePhoto(context.Background(), id); b != nil {
+		t.Error("photo left after deleting the recipe")
 	}
 }

@@ -84,6 +84,7 @@ var products = [][]string{
 	{"lettmelk", "Lettmelk", "1l Tine", "1", "38", "3.5", "0.5", "4.6", "0"},
 	{"melkesjokolade", "Melkesjokolade", "200g Freia", "0.2", "540", "8", "31", "56", "2"},
 	{"grillpolse", "Grillpølse", "600g Gilde", "0.6", "250", "12", "21", "3", "0"},
+	{"rodlok", "Rødløk", "Pr stk", "0.1", "40", "1.2", "0.1", "8", "NULL"}, // the shop lists no fiber
 }
 
 var fixtures = func() string {

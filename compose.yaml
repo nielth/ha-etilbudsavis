@@ -6,7 +6,7 @@
 # - HA connects to the broker at 127.0.0.1:1883 (MQTT integration).
 # - Kjøkkenhjelp reaches HA through host.docker.internal:8123.
 # The web UI is on the LAN at http://<server>:${KJOKKENHJELP_PORT:-8090}. It is also on
-# `public-caddy`, as http://kjokkenhjelp:8080 (and ha-etilbudsavis:8080, its name before).
+# `public-caddy`, as http://kjokkenhjelp:8080 (Caddy serves /mcp on kjokkenhjelp.nielth.com).
 name: kjokkenhjelp
 services:
   mosquitto:
@@ -67,10 +67,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
-      kjokkenhjelp-internal: {}
-      public-caddy:
-        # Caddy's route for etilbudsavis.nielth.com still uses the old name.
-        aliases: [ha-etilbudsavis]
+      - kjokkenhjelp-internal
+      - public-caddy
     depends_on:
       mosquitto:
         condition: service_healthy

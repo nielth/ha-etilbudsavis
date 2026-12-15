@@ -94,6 +94,7 @@ pre { background: var(--page); border: 1px solid var(--border); border-radius: 8
     <a href="/inventory" class="{{if eq .Page "inventory"}}on{{end}}">{{t "Inventory"}}</a>
     <a href="/recipes" class="{{if or (eq .Page "recipes") (eq .Page "recipe")}}on{{end}}">{{t "Recipes"}}</a>
     <a href="/shopping" class="{{if eq .Page "shopping"}}on{{end}}">{{t "Shopping list"}}</a>
+    {{if .Tracking}}<a href="/tracked" class="{{if eq .Page "tracked"}}on{{end}}">{{t "My recipes"}}</a>{{end}}
   </nav>
   <form action="/search"><input type="search" name="q" placeholder="{{t "Search all offers…"}}" value="{{.Q}}"></form>
 </header>
