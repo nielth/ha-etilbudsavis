@@ -71,6 +71,9 @@ func (a *Analyzer) Run(ctx context.Context, limit int) (int, error) {
 			if ctx.Err() != nil {
 				return done, ctx.Err()
 			}
+			if errors.Is(err, ErrFoods) {
+				return done, err // the database, not the recipe: try again later
+			}
 			// Remember the failure so the next recipes get their turn.
 			a.Log.Warn("recipe nutrition", "recipe", r.Name, "err", err)
 			n = store.WebNutrition{URL: r.URL, Lastmod: r.Lastmod, Error: err.Error(), Model: a.Model, ComputedAt: a.now()}
@@ -192,18 +195,29 @@ func (a *Analyzer) match(ctx context.Context, terms []string) (map[string]store.
 	return known, nil
 }
 
+// ErrFoods: the shop's foods could not be read (the meny database is down
+// or refuses the login). Run stops without marking recipes as failed.
+var ErrFoods = errors.New("foods unavailable")
+
 // search finds candidates; with none, the last word alone ("hakket
 // persille" -> "persille").
 func (a *Analyzer) search(ctx context.Context, term string) ([]meny.Food, error) {
 	foods, err := a.Foods.SearchFoods(ctx, term, candidates)
-	if err != nil || len(foods) > 0 {
-		return foods, err
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFoods, err)
+	}
+	if len(foods) > 0 {
+		return foods, nil
 	}
 	w := strings.Fields(term)
 	if len(w) < 2 {
 		return nil, nil
 	}
-	return a.Foods.SearchFoods(ctx, w[len(w)-1], candidates)
+	foods, err = a.Foods.SearchFoods(ctx, w[len(w)-1], candidates)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFoods, err)
+	}
+	return foods, nil
 }
 
 // Term is the key a food is remembered by.

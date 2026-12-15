@@ -218,3 +218,26 @@ func TestMissingFiberFilled(t *testing.T) {
 		t.Errorf("not remembered %+v", m)
 	}
 }
+
+type downFoods struct{}
+
+func (downFoods) SearchFoods(context.Context, string, int) ([]meny.Food, error) {
+	return nil, errors.New("Error 1045: Access denied")
+}
+
+// A database that refuses the login is not the recipes' fault: the run
+// stops and nothing is marked as failed.
+func TestDatabaseDownStopsRun(t *testing.T) {
+	a, _ := setup(t)
+	a.Foods = downFoods{}
+	ctx := context.Background()
+	save(t, a.Store, "u1", "Suppe", "2", "100 g kremfløte")
+	save(t, a.Store, "u2", "Mos", "2", "400 g søtpotet")
+	n, err := a.Run(ctx, 10)
+	if !errors.Is(err, ErrFoods) || n != 0 {
+		t.Fatalf("run %d %v", n, err)
+	}
+	if _, todo, _ := a.Store.CountWebNutrition(ctx); todo != 2 {
+		t.Errorf("recipes marked: %d left", todo)
+	}
+}
